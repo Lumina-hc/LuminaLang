@@ -1,0 +1,17 @@
+extern fn strlen(s: string) i32
+extern fn abs(x: i32) i32
+extern fn llabs(x: i64) i64
+
+use cast::to_i64
+
+fn main() i32 {
+    out strlen("hello")
+    out strlen("")
+    out abs(-7)
+    out abs(3)
+    out llabs(to_i64(-9000000000))
+    let big: i64 = 3000000000
+    out llabs(big)
+    out $"len={strlen("abcd")} abs={abs(-12)}"
+    back 0
+}

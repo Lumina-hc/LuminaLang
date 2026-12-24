@@ -1,10 +1,12 @@
 // Command pho is the LuminaLang package manager (photon).
 //
-// It is decentralised: a dependency is just a git repository, usually on
-// GitHub, addressed as github:owner/repo@ref. There is no central registry.
+// Installation is decentralised (a dependency is just a git repository,
+// addressed as github:owner/repo@ref); discovery goes through the static
+// photon-index registry served from GitHub Pages, jsDelivr and raw GitHub.
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,7 +18,7 @@ import (
 	"luminalang/photon"
 )
 
-const version = "0.1.0"
+const version = "0.2.0"
 
 func main() {
 	args := os.Args[1:]
@@ -44,6 +46,12 @@ func main() {
 		err = cmdInstall(rest)
 	case "list", "ls":
 		err = cmdList(rest)
+	case "search":
+		err = cmdSearch(rest)
+	case "update":
+		err = cmdUpdate(rest)
+	case "publish":
+		err = cmdPublish(rest)
 	case "build":
 		err = cmdBuild(rest)
 	default:
@@ -64,14 +72,19 @@ Usage: pho <command> [options]
 
 Commands:
   init [name]        create lumina.toml and src/main.lum
-  add <spec>         add a dependency (github:owner/repo@ref) and install
+  add <spec|name>    add a dependency (github:owner/repo@ref, or a package name from the index) and install
   remove <name>      remove a dependency
   install            resolve and install all dependencies
   list               list declared dependencies
+  search [query]     search the photon-index registry
+  update             refresh the cached package index
+  publish [--pr]     generate packages/<name>.json for the index (optionally open a PR)
   build [-- args]    compile src/main.lum with luminalang
 
-A package is a git repository (one package per repository); dependencies are
-written as github:owner/repo@ref. No central registry is involved.
+A package is a git repository (one package per repository). Dependencies can be
+written as github:owner/repo@ref or as a bare name looked up in the photon-index
+registry. Set PHOTON_INDEX to override the index URL list (comma separated,
+local file paths allowed) and PHOTON_HOME to move the cache.
 `, version)
 }
 
@@ -171,7 +184,21 @@ func cmdAdd(args []string) error {
 		}
 	}
 	if spec == "" {
-		return die("usage: pho add <spec> [--name <name>]")
+		return die("usage: pho add <spec|name> [--name <name>]")
+	}
+	if !isDirectSpec(spec) && !photon.DirExists(spec) {
+		idx, _, err := loadRegistry(false)
+		if err != nil {
+			return fmt.Errorf("%v (or pass a full spec like github:owner/repo@v1.0.0)", err)
+		}
+		entry, err := photon.ResolveIndexPackage(idx, spec)
+		if err != nil {
+			return err
+		}
+		if name == "" {
+			name = entry.Name
+		}
+		spec = entry.Spec()
 	}
 	src, err := photon.ParseSpec(spec)
 	if err != nil {
@@ -341,4 +368,115 @@ func findLuminalang() (string, error) {
 		return p, nil
 	}
 	return "", die("cannot find %q (set LUMINA_BIN or put it on PATH)", name)
+}
+
+func isDirectSpec(s string) bool {
+	return strings.ContainsAny(s, ":/\\@")
+}
+
+func loadRegistry(refresh bool) (*photon.RegistryIndex, string, error) {
+	cache, err := photon.DefaultIndexCache()
+	if err != nil {
+		return nil, "", err
+	}
+	return photon.LoadIndex(photon.IndexURLs(), cache, refresh)
+}
+
+func cmdSearch(args []string) error {
+	idx, src, err := loadRegistry(false)
+	if err != nil {
+		return err
+	}
+	hits := photon.SearchIndex(idx, strings.Join(args, " "))
+	if len(hits) == 0 {
+		fmt.Println("no packages found")
+		return nil
+	}
+	w := 0
+	for _, e := range hits {
+		if len(e.Name) > w {
+			w = len(e.Name)
+		}
+	}
+	for _, e := range hits {
+		ver := e.Version
+		if ver == "" {
+			ver = "-"
+		}
+		fmt.Printf("%-*s  %-10s  %s\n", w, e.Name, ver, e.Description)
+	}
+	fmt.Printf("\n%d package(s) from %s\n", len(hits), src)
+	return nil
+}
+
+func cmdUpdate(_ []string) error {
+	idx, src, err := loadRegistry(true)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("index updated: %d package(s) from %s\n", len(idx.Packages), src)
+	return nil
+}
+
+func cmdPublish(args []string) error {
+	openPR := false
+	outDir := ".photon-publish"
+	idxOwner, idxRepo := photon.RegistryOwner, photon.RegistryRepo
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--pr":
+			openPR = true
+		case "--out":
+			if i+1 >= len(args) {
+				return die("--out requires a directory")
+			}
+			outDir = args[i+1]
+			i++
+		case "--index":
+			if i+1 >= len(args) {
+				return die("--index requires owner/repo")
+			}
+			parts := strings.SplitN(args[i+1], "/", 2)
+			if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+				return die("--index expects owner/repo")
+			}
+			idxOwner, idxRepo = parts[0], parts[1]
+			i++
+		}
+	}
+	projDir, err := findProject()
+	if err != nil {
+		return err
+	}
+	entry, err := photon.EntryFromManifest(projDir)
+	if err != nil {
+		return err
+	}
+	rel := filepath.Join("packages", entry.Name+".json")
+	dst := filepath.Join(projDir, outDir, rel)
+	data, err := json.MarshalIndent(entry, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(dst, append(data, '\n'), 0o644); err != nil {
+		return err
+	}
+	fmt.Printf("wrote %s\n", dst)
+	if openPR {
+		token := os.Getenv("GITHUB_TOKEN")
+		if token == "" {
+			return die("--pr requires GITHUB_TOKEN in the environment")
+		}
+		url, err := photon.OpenPublishPR(entry, idxOwner, idxRepo, token)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("pull request: %s\n", url)
+		return nil
+	}
+	fmt.Printf("to publish: copy it into the %s/%s repository at %s and open a pull request, or run 'pho publish --pr' with GITHUB_TOKEN\n", idxOwner, idxRepo, filepath.ToSlash(rel))
+	return nil
 }

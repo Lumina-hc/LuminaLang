@@ -1,0 +1,37 @@
+fn main() i32 {
+    let nums: []i32 = [10, 20, 30]
+    let sum: i32 = 0
+    for n in nums {
+        sum = sum + n
+    }
+    out sum
+    let words: []string = ["a", "b", "c"]
+    let acc: string = ""
+    for w in words {
+        acc = acc + w
+    }
+    out acc
+    let flags: []bool = [true, false, true]
+    let c: i32 = 0
+    for f in flags {
+        if f {
+            c = c + 1
+        }
+    }
+    out c
+    let fs: []f64 = [0.5, 1.5]
+    let fsum: f64 = 0.0
+    for f in fs {
+        fsum = fsum + f
+    }
+    out fsum
+    for ch in "ab" {
+        out ch
+    }
+    let empty: []i32 = []
+    for x in empty {
+        out x
+    }
+    out "done"
+    back 0
+}

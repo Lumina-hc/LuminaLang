@@ -1,0 +1,10 @@
+use sys::to_i64 as _to_i64
+use sys::to_i32 as _to_i32
+
+fn to_i64(x: i32) i64 {
+    back _to_i64(x)
+}
+
+fn to_i32(x: i64) i32 {
+    back _to_i32(x)
+}

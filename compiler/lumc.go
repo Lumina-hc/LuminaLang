@@ -134,6 +134,9 @@ func BuildModule(srcPath, outPath string) error {
 	c := newCompiler(libDir, filepath.Dir(srcPath))
 	for i := range prog.Functions {
 		fn := &prog.Functions[i]
+		if fn.IsCmd {
+			return fmt.Errorf("module '%s': 'cmd' is only allowed in the main file", srcPath)
+		}
 		if fn.Name == "main" {
 			continue
 		}
@@ -166,6 +169,9 @@ func BuildModule(srcPath, outPath string) error {
 	sort.Strings(syms)
 	for _, sym := range syms {
 		fn := c.functions[sym]
+		if fn.Extern {
+			continue
+		}
 		lf := lumcFunc{Name: fn.Name, Ret: fn.RetType}
 		for _, p := range fn.Params {
 			lf.Params = append(lf.Params, lumcParam{Name: p.Name, Type: p.Type})

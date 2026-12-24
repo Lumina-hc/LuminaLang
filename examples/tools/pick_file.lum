@@ -1,0 +1,24 @@
+use win::open_file
+use win::save_file
+use win::clip_set
+use file::read
+use file::write
+
+fn main() i32 {
+    let path: string = open_file("Pick a text file", "*.txt;*.lum;*.md")
+    if len(path) == 0 {
+        out "cancelled"
+        back 0
+    }
+    let data: string = read(path)
+    out $"picked: {path}"
+    out $"size: {len(data)} chars"
+    clip_set(data)
+    out "content copied to clipboard"
+    let target: string = save_file("Save a copy", "*.txt")
+    if len(target) > 0 {
+        write(target, data)
+        out $"saved {len(data)} chars to {target}"
+    }
+    back 0
+}

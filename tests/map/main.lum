@@ -1,0 +1,43 @@
+use strconv::atoi
+
+fn main() i32 {
+    let m: map = map_new()
+    m["a"] = "1"
+    map_set(m, "b", "2")
+    m["c"] = "3"
+    out len(m)
+    out m["a"]
+    out map_get(m, "b")
+    out m["c"]
+    out m["missing"]
+    out map_has(m, "b")
+    out map_has(m, "z")
+    m["a"] = "10"
+    out m["a"]
+    let total: i32 = 0
+    for k in m {
+        total = total + atoi(m[k])
+    }
+    out total
+    out map_del(m, "b")
+    out map_del(m, "b")
+    out len(m)
+    let ks: []string = map_keys(m)
+    out len(ks)
+    let score: i32 = 0
+    for k in ks {
+        if k == "a" {
+            score = score + 1
+        }
+        if k == "c" {
+            score = score + 10
+        }
+    }
+    out score
+    assert(len(m) == 2, "map size")
+    map_clear(m)
+    out len(m)
+    let empty: map = map_new()
+    out len(empty)
+    back 0
+}

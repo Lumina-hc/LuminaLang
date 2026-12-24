@@ -6,8 +6,8 @@ use sys::getenv as _getenv
 use sys::exec as _exec
 use sys::which as _which
 
-fn system(cmd: string) i32 {
-    back _system(cmd)
+fn system(line: string) i32 {
+    back _system(line)
 }
 
 fn exit(code: i32) i32 {
@@ -26,8 +26,8 @@ fn getenv(name: string) string {
     back _getenv(name)
 }
 
-fn exec(cmd: string) string {
-    back _exec(cmd)
+fn exec(line: string) string {
+    back _exec(line)
 }
 
 fn which(prog: string) string {

@@ -1,0 +1,3 @@
+cmd bad "Two positional parameters" (a: []string, b: []i32) i32 {
+    back 0
+}

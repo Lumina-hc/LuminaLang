@@ -1,0 +1,7 @@
+cmd demo "Golden test for command defaults" (name: string = "world", count: i32 = 2, ratio: f64 = 1.5, loud: bool = false, rest: []string) i32 {
+    out $"name={name} count={count} ratio={ratio} loud={loud} rest={len(rest)}"
+    if len(rest) == 0 {
+        out "no args"
+    }
+    back 0
+}

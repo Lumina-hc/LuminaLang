@@ -9,7 +9,7 @@ namespace LuminaInstaller
 {
     internal static class Installer
     {
-        public const string AppVersion = "1.0.0";
+        public const string AppVersion = "2.0.0";
 
         public static string DefaultDir()
         {

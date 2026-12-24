@@ -1,0 +1,15 @@
+fn main() i32 {
+    let name: string = "Lumina"
+    let n: i32 = 42
+    let pi: f64 = 3.5
+    let ok: bool = true
+    out $"hello {name}"
+    out $"n={n} pi={pi} ok={ok} sum={n + 8}"
+    out $"{name} has {len(name)} chars"
+    out $"braces {{x}} done"
+    out $"{n}{n}"
+    out $"{ok and true}"
+    let empty: string = $""
+    out len(empty)
+    back 0
+}

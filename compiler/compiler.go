@@ -33,6 +33,7 @@ type Compiler struct {
 	emitModule  string
 	counter     int
 	globals     []globalStr
+	links       []string
 }
 
 func newCompiler(libDir, srcDir string) *Compiler {
@@ -59,21 +60,50 @@ func prepare(prog *ast.Program, srcDir string) (*Compiler, string, func(), strin
 		return nil, "", nil, "", err
 	}
 	c := newCompiler(libDir, srcDir)
+	c.links = append(c.links, prog.Links...)
 
 	for i := range prog.Functions {
 		fn := &prog.Functions[i]
 		c.functions[fn.Name] = fn
 		c.fnModule[fn.Name] = ""
 	}
-
-	mainFn, ok := c.functions["main"]
-	if !ok {
-		cleanup()
-		return nil, "", nil, "", fmt.Errorf("compile error: main function not found")
+	for _, fn := range prog.Functions {
+		if fn.Extern {
+			if typeFromName(fn.RetType) == TInvalid {
+				cleanup()
+				return nil, "", nil, "", fmt.Errorf("compile error: extern function '%s' has unknown type '%s'", fn.Name, fn.RetType)
+			}
+			for _, p := range fn.Params {
+				if typeFromName(p.Type) == TInvalid {
+					cleanup()
+					return nil, "", nil, "", fmt.Errorf("compile error: extern function '%s' has unknown type '%s'", fn.Name, p.Type)
+				}
+			}
+		}
 	}
-	if typeFromName(mainFn.RetType) != TInt {
-		cleanup()
-		return nil, "", nil, "", fmt.Errorf("compile error: main function must return i32")
+
+	cmds := c.cmdDecls()
+	mainFn, hasMain := c.functions["main"]
+	if len(cmds) > 0 {
+		if hasMain {
+			cleanup()
+			return nil, "", nil, "", fmt.Errorf("compile error: cannot declare both 'fn main' and 'cmd'")
+		}
+		for _, fn := range cmds {
+			if err := validateCmd(fn); err != nil {
+				cleanup()
+				return nil, "", nil, "", err
+			}
+		}
+	} else {
+		if !hasMain {
+			cleanup()
+			return nil, "", nil, "", fmt.Errorf("compile error: main function not found")
+		}
+		if typeFromName(mainFn.RetType) != TInt {
+			cleanup()
+			return nil, "", nil, "", fmt.Errorf("compile error: main function must return i32")
+		}
 	}
 
 	imports, err := c.resolveImports("", prog.Imports)
@@ -209,8 +239,11 @@ func CompileFile(prog *ast.Program, outPath, optLevel, srcDir string) error {
 	args = append(args, "-o", absOut, irPath)
 	args = append(args, libPaths...)
 	args = append(args, cs...)
+	for _, l := range c.links {
+		args = append(args, "-l"+l)
+	}
 	if runtime.GOOS == "windows" {
-		args = append(args, "-luser32", "-lshell32", "-ladvapi32")
+		args = append(args, "-luser32", "-lshell32", "-ladvapi32", "-lcomdlg32")
 	} else {
 		args = append(args, "-lm")
 	}
@@ -424,8 +457,21 @@ func (c *Compiler) loadSource(name, path string) error {
 	if err != nil {
 		return fmt.Errorf("module '%s': %v", name, err)
 	}
+	c.links = append(c.links, mod.Links...)
 	for i := range mod.Functions {
 		fn := &mod.Functions[i]
+		if fn.IsCmd {
+			return fmt.Errorf("module '%s': 'cmd' is only allowed in the main file", name)
+		}
+		if fn.Extern {
+			sym := name + "." + fn.Name
+			if _, dup := c.functions[sym]; dup {
+				return fmt.Errorf("module '%s': duplicate function '%s'", name, fn.Name)
+			}
+			c.functions[sym] = fn
+			c.fnModule[sym] = name
+			continue
+		}
 		if fn.Name == "main" {
 			continue
 		}

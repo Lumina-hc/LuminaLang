@@ -1,0 +1,5 @@
+fn main() i32 {
+    let m: map = map_new()
+    m["k"] = 5
+    back 0
+}

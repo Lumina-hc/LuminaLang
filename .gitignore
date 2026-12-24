@@ -1,5 +1,6 @@
 website/
 *.exe
+.photon-publish/
 installer/bin/
 installer/obj/
 installer/payload/

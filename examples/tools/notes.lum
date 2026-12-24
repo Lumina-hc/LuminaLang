@@ -1,0 +1,71 @@
+use file::exists
+use file::read
+use file::write
+use strings::split_lines
+use strings::split
+use strings::trim
+
+fn load(path: string) map {
+    let m: map = map_new()
+    if not exists(path) {
+        back m
+    }
+    let lines: []string = split_lines(read(path))
+    for line in lines {
+        let t: string = trim(line)
+        if len(t) == 0 {
+            skip
+        }
+        let parts: []string = split(t, "=")
+        if len(parts) < 2 {
+            skip
+        }
+        m[trim(parts[0])] = trim(parts[1])
+    }
+    back m
+}
+
+fn save(path: string, m: map) i32 {
+    let text: string = ""
+    for k in m {
+        text = text + k + "=" + m[k] + "\n"
+    }
+    back write(path, text)
+}
+
+cmd set "Store a note" (key: string, value: string, file: string = "notes.txt") i32 {
+    let m: map = load(file)
+    m[key] = value
+    save(file, m)
+    out $"saved {key}"
+    back 0
+}
+
+cmd get "Print a note" (key: string, file: string = "notes.txt") i32 {
+    let m: map = load(file)
+    if not map_has(m, key) {
+        out "(not found)"
+        back 1
+    }
+    out m[key]
+    back 0
+}
+
+cmd del "Delete a note" (key: string, file: string = "notes.txt") i32 {
+    let m: map = load(file)
+    if map_del(m, key) == 1 {
+        save(file, m)
+        out $"deleted {key}"
+        back 0
+    }
+    out "(not found)"
+    back 1
+}
+
+cmd list "List every note" (file: string = "notes.txt") i32 {
+    let m: map = load(file)
+    for k in m {
+        out $"{k} = {m[k]}"
+    }
+    back 0
+}

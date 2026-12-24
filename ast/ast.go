@@ -78,6 +78,12 @@ type InputExpr struct{}
 
 func (InputExpr) ExprNode() {}
 
+type InterpString struct {
+	Parts []Expr
+}
+
+func (InterpString) ExprNode() {}
+
 type PosInfo struct {
 	Line   int
 	Column int
@@ -182,10 +188,15 @@ type Decl interface {
 
 type FnDecl struct {
 	PosInfo
-	Name    string
-	Params  []Param
-	RetType string
-	Body    []Stmt
+	Name     string
+	Params   []Param
+	RetType  string
+	Body     []Stmt
+	Extern   bool
+	CName    string
+	IsCmd    bool
+	Desc     string
+	Defaults []Expr
 }
 
 func (FnDecl) DeclNode() {}
@@ -211,4 +222,5 @@ func (UseDecl) DeclNode() {}
 type Program struct {
 	Imports   []UseDecl
 	Functions []FnDecl
+	Links     []string
 }

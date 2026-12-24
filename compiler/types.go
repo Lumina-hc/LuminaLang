@@ -13,6 +13,8 @@ const (
 	TSliceFloat
 	TSliceBool
 	TSliceStr
+	TI64
+	TMap
 )
 
 func (t Type) String() string {
@@ -35,6 +37,10 @@ func (t Type) String() string {
 		return "[]bool"
 	case TSliceStr:
 		return "[]string"
+	case TI64:
+		return "i64"
+	case TMap:
+		return "map"
 	}
 	return "invalid"
 }
@@ -49,6 +55,10 @@ func typeFromName(name string) Type {
 		return TStr
 	case "f64":
 		return TFloat
+	case "i64":
+		return TI64
+	case "map":
+		return TMap
 	}
 	if len(name) >= 2 && name[0] == '[' && name[1] == ']' {
 		switch typeFromName(name[2:]) {
@@ -109,6 +119,10 @@ func irType(t Type) string {
 		return "double"
 	case TSliceInt, TSliceFloat, TSliceBool, TSliceStr:
 		return "i8*"
+	case TI64:
+		return "i64"
+	case TMap:
+		return "i8*"
 	}
 	return "i64"
 }
@@ -125,8 +139,40 @@ func abiType(t Type) string {
 		return "double"
 	case TSliceInt, TSliceFloat, TSliceBool, TSliceStr:
 		return "i8*"
+	case TI64:
+		return "i64"
+	case TMap:
+		return "i8*"
 	}
 	return "i64"
+}
+
+func widen(a, b Type) (Type, bool) {
+	if a == b {
+		return a, true
+	}
+	if (a == TInt && b == TI64) || (a == TI64 && b == TInt) {
+		return TI64, true
+	}
+	return TInvalid, false
+}
+
+func compatible(want, got Type) bool {
+	return want == got || (want == TI64 && got == TInt)
+}
+
+func externABIType(t Type) string {
+	switch t {
+	case TInt:
+		return "i32"
+	case TI64:
+		return "i64"
+	case TBool:
+		return "i32"
+	case TFloat:
+		return "double"
+	}
+	return "i8*"
 }
 
 type builtin struct {
@@ -219,6 +265,21 @@ var builtins = map[string]builtin{
 	"sys.last_error":    bi(TInt, "lum_win_last_error"),
 	"sys.win_sleep_ms":  bi(TInt, "lum_win_sleep_ms", TInt),
 
+	"sys.clip_get":  bi(TStr, "lum_win_clip_get"),
+	"sys.clip_set":  bi(TBool, "lum_win_clip_set", TStr),
+	"sys.open_file": bi(TStr, "lum_win_open_file", TStr, TStr),
+	"sys.save_file": bi(TStr, "lum_win_save_file", TStr, TStr),
+	"sys.reg_read":  bi(TStr, "lum_win_reg_read", TInt, TStr, TStr),
+	"sys.reg_write": bi(TBool, "lum_win_reg_write", TInt, TStr, TStr, TStr),
+	"sys.screen_w":  bi(TInt, "lum_win_screen_w"),
+	"sys.screen_h":  bi(TInt, "lum_win_screen_h"),
+	"sys.cursor_x":  bi(TInt, "lum_win_cursor_x"),
+	"sys.cursor_y":  bi(TInt, "lum_win_cursor_y"),
+	"sys.open_url":  bi(TBool, "lum_win_open_url", TStr),
+
+	"sys.to_i64": {ret: TI64, args: []Type{TInt}},
+	"sys.to_i32": {ret: TInt, args: []Type{TI64}},
+
 	"sys.str_cmp": bi(TInt, "lum_str_cmp", TStr, TStr),
 
 	"sys.sin":    bi(TFloat, "lum_math_sin", TFloat),
@@ -304,7 +365,7 @@ var builtins = map[string]builtin{
 
 func printSuffix(t Type) string {
 	switch t {
-	case TInt:
+	case TInt, TI64:
 		return "int"
 	case TStr:
 		return "str"

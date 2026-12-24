@@ -1,0 +1,3 @@
+cmd bad "Type mismatch in default" (x: i32 = "nope") i32 {
+    back 0
+}

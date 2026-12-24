@@ -1,0 +1,17 @@
+link "user32"
+
+extern fn MessageBoxA(hwnd: i32, text: string, caption: string, flags: i32) i32
+extern fn GetSystemMetrics(index: i32) i32
+extern fn GetTickCount() i32
+
+use win::msgbox
+
+fn main() i32 {
+    let r: i32 = MessageBoxA(0, "Called straight through the Win32 C ABI", "LuminaLang FFI", 0)
+    out $"MessageBoxA returned {r}"
+    let reply: i32 = msgbox("LuminaLang", "Hello from a native binary with no runtime")
+    out $"msgbox returned {reply}"
+    out $"screen {GetSystemMetrics(0)}x{GetSystemMetrics(1)}"
+    out $"uptime {GetTickCount() / 1000}s"
+    back 0
+}

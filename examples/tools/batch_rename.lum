@@ -1,0 +1,72 @@
+use os::args_count
+use os::arg
+use fs::list
+use fs::is_file
+use fs::join
+use file::rename
+use file::exists
+use strings::split_lines
+use strings::lower
+use strings::contains
+use strings::char_at
+use strings::substr
+use strings::pad_left
+use strconv::itoa
+
+fn usage() i32 {
+    out "usage: batch_rename <dir> <prefix> [filter]"
+    out "  renames matching files to <prefix>_001.ext, <prefix>_002.ext, ..."
+    back 1
+}
+
+fn main() i32 {
+    if args_count() < 3 {
+        back usage()
+    }
+    let dir: string = arg(1)
+    let prefix: string = arg(2)
+    let filter: string = ""
+    if args_count() > 3 {
+        filter = arg(3)
+    }
+    let names: []string = split_lines(list(dir))
+    let n: i32 = 0
+    let count: i32 = 0
+    while n < len(names) {
+        let name: string = names[n]
+        n = n + 1
+        let full: string = join(dir, name)
+        if not is_file(full) {
+            skip
+        }
+        if len(filter) > 0 and not contains(lower(name), lower(filter)) {
+            skip
+        }
+        let ext: string = ""
+        let found: i32 = -1
+        let i: i32 = len(name) - 1
+        while i > 0 {
+            if char_at(name, i) == "." {
+                found = i
+                i = 0
+            }
+            i = i - 1
+        }
+        if found > 0 {
+            ext = substr(name, found, len(name) - found)
+        }
+        count = count + 1
+        let target: string = join(dir, $"{prefix}_{pad_left(itoa(count), 3, "0")}{ext}")
+        if exists(target) {
+            out $"skip {name} (target exists)"
+            skip
+        }
+        if rename(full, target) == 0 {
+            out $"{name} -> {target}"
+        } else {
+            out $"failed: {name}"
+        }
+    }
+    out $"renamed {count} file(s)"
+    back 0
+}

@@ -92,4 +92,30 @@ int64_t lum_json_parse_bool(const char *s);
 int lum_json_valid(const char *s);
 int64_t lum_json_type(const char *s);
 
+void *lum_map_new(void);
+void lum_map_set(void *m, const char *k, const char *v);
+const char *lum_map_get(void *m, const char *k);
+int64_t lum_map_has(void *m, const char *k);
+int64_t lum_map_del(void *m, const char *k);
+int64_t lum_map_len(void *m);
+void lum_map_clear(void *m);
+void *lum_map_keys(void *m);
+
+const char *lum_fmt_int(int64_t v);
+const char *lum_fmt_f64(double v);
+const char *lum_fmt_bool(int v);
+void lum_panic(const char *msg);
+
+int lum_win_clip_set(const char *s);
+const char *lum_win_clip_get(void);
+const char *lum_win_open_file(const char *title, const char *filter);
+const char *lum_win_save_file(const char *title, const char *filter);
+const char *lum_win_reg_read(int64_t root, const char *path, const char *name);
+int lum_win_reg_write(int64_t root, const char *path, const char *name, const char *value);
+int64_t lum_win_screen_w(void);
+int64_t lum_win_screen_h(void);
+int64_t lum_win_cursor_x(void);
+int64_t lum_win_cursor_y(void);
+int lum_win_open_url(const char *url);
+
 #endif

@@ -114,15 +114,23 @@
         <div class="features">
             <div class="feature">
                 <h3 data-en="Strong Typing" data-zh="强类型">Strong Typing</h3>
-                <p data-en="Core types i32, f64, bool, string, plus dynamically-sized slices, all checked at compile time." data-zh="核心类型 i32、f64、bool、string，以及动态切片，全部在编译期检查。">Core types i32, f64, bool, string, plus dynamically-sized slices, all checked at compile time.</p>
+                <p data-en="Core types i32, i64, f64, bool, string and map, plus dynamically-sized slices, all checked at compile time." data-zh="核心类型 i32、i64、f64、bool、string、map，以及动态切片，全部在编译期检查。">Core types i32, i64, f64, bool, string and map, plus dynamically-sized slices, all checked at compile time.</p>
             </div>
             <div class="feature">
                 <h3 data-en="Control Flow" data-zh="控制流">Control Flow</h3>
-                <p data-en="if / elif / else, while, for ... in, halt, skip." data-zh="if / elif / else、while、for ... in、halt、skip。">if / elif / else, while, for ... in, halt, skip.</p>
+                <p data-en="if / elif / else, while, for ... in over strings, slices and maps, halt, skip." data-zh="if / elif / else、while、可遍历字符串/切片/map 的 for ... in、halt、skip。">if / elif / else, while, for ... in over strings, slices and maps, halt, skip.</p>
             </div>
             <div class="feature">
-                <h3 data-en="Slices" data-zh="切片">Slices</h3>
-                <p data-en="[]i32, []f64, []bool, []string with literals, indexing, len and push/append." data-zh="[]i32、[]f64、[]bool、[]string，支持字面量、索引、len 和 push/append。">[]i32, []f64, []bool, []string with literals, indexing, len and push/append.</p>
+                <h3 data-en="Commands (cmd)" data-zh="命令声明（cmd）">Commands (cmd)</h3>
+                <p data-en="Declare cmd greet who: string, times: i32 = 1, loud: bool, rest: []string and get typed --flags, defaults, positionals, auto --help, subcommands and exit codes for free." data-zh="写 cmd greet (who: string, times: i32 = 1, loud: bool, rest: []string) 就自动得到类型化的 --参数、默认值、位置参数、--help、子命令和退出码。">Declare cmd greet (who: string, times: i32 = 1, loud: bool, rest: []string) and get typed --flags, defaults, positionals, auto --help, subcommands and exit codes for free.</p>
+            </div>
+            <div class="feature">
+                <h3 data-en="C FFI" data-zh="C FFI">C FFI</h3>
+                <p data-en="extern fn calls any C or Win32 function with the C ABI; link &quot;user32&quot; pulls in libraries. Built-in clipboard, dialogs and registry helpers." data-zh="extern fn 以 C ABI 直接调用任意 C 或 Win32 函数；link &quot;user32&quot; 引入库。内置剪贴板、文件对话框与注册表助手。">extern fn calls any C or Win32 function with the C ABI; link &quot;user32&quot; pulls in libraries. Built-in clipboard, dialogs and registry helpers.</p>
+            </div>
+            <div class="feature">
+                <h3 data-en="Slices, Maps, Interpolation" data-zh="切片、Map、插值">Slices, Maps, Interpolation</h3>
+                <p data-en="[]i32, []f64, []bool, []string slices, a string-to-string map, and $&quot;hello {name}&quot; string interpolation." data-zh="[]i32、[]f64、[]bool、[]string 切片，字符串到字符串的 map，以及 $&quot;hello {name}&quot; 字符串插值。">[]i32, []f64, []bool, []string slices, a string-to-string map, and $&quot;hello {name}&quot; string interpolation.</p>
             </div>
             <div class="feature">
                 <h3 data-en="LLVM Backend" data-zh="LLVM 后端">LLVM Backend</h3>
@@ -130,11 +138,11 @@
             </div>
             <div class="feature">
                 <h3 data-en="Standard Library" data-zh="标准库">Standard Library</h3>
-                <p data-en="Fifteen modules written in LuminaLang itself, from math, strings and collections to encoding, json, os, time and fs." data-zh="15 个用 LuminaLang 自身编写的模块，涵盖 math、strings、collections 到 encoding、json、os、time、fs。">Fifteen modules written in LuminaLang itself, from math, strings and collections to encoding, json, os, time and fs.</p>
+                <p data-en="Sixteen modules written in LuminaLang itself, from math, strings, collections and cast to encoding, json, os, time, fs and win." data-zh="16 个用 LuminaLang 自身编写的模块，涵盖 math、strings、collections、cast 到 encoding、json、os、time、fs、win。">Sixteen modules written in LuminaLang itself, from math, strings, collections and cast to encoding, json, os, time, fs and win.</p>
             </div>
             <div class="feature">
                 <h3 data-en="Package Manager" data-zh="包管理器">Package Manager</h3>
-                <p data-en="photon: a package is just a git repository. Install with pho; photon.lock pins every commit for reproducible builds." data-zh="photon：一个包就是一个 git 仓库。用 pho 安装；photon.lock 钉住每个 commit，构建可复现。">photon: a package is just a git repository. Install with pho; photon.lock pins every commit for reproducible builds.</p>
+                <p data-en="photon: a package is just a git repository. pho search finds packages by name in a free static registry (GitHub Pages / jsDelivr); photon.lock pins every commit." data-zh="photon：一个包就是一个 git 仓库。pho search 可在免费的静态注册表（GitHub Pages / jsDelivr）里按名字查找包；photon.lock 钉住每个 commit。">photon: a package is just a git repository. pho search finds packages by name in a free static registry (GitHub Pages / jsDelivr); photon.lock pins every commit.</p>
             </div>
         </div>
     </div>
@@ -149,6 +157,10 @@
                 <li><span data-en="Loops:" data-zh="循环：">Loops:</span> <code>while i &lt; 5 { ... }</code> &nbsp; <code>for ch in "hello" { ... }</code></li>
                 <li><span data-en="Functions:" data-zh="函数：">Functions:</span> <code>fn add(a: i32, b: i32) i32 { back a + b }</code></li>
                 <li><span data-en="Slices:" data-zh="切片：">Slices:</span> <code>let xs: []i32 = [1, 2, 3]</code> &nbsp; <code>xs = push(xs, 4)</code></li>
+                <li><span data-en="Maps:" data-zh="Map：">Maps:</span> <code>let m: map = map_new()</code> &nbsp; <code>m["host"] = "localhost"</code></li>
+                <li><span data-en="Interpolation:" data-zh="插值：">Interpolation:</span> <code>out $"hello {name}, n={count + 1}"</code></li>
+                <li><span data-en="C FFI:" data-zh="C FFI：">C FFI:</span> <code>link "user32"</code> &nbsp; <code>extern fn GetTickCount() i32</code></li>
+                <li><span data-en="Commands:" data-zh="命令：">Commands:</span> <code>cmd add "Add item" (key: string, dry: bool, files: []string) i32 { ... }</code></li>
                 <li><span data-en="Imports:" data-zh="导入：">Imports:</span> <code>use math::sqrt</code></li>
             </ol>
         </div>
@@ -166,6 +178,7 @@
             <tbody>
                 <tr><td><code>math</code></td><td>abs, max, min, pow, sqrt, gcd, lcm, mod, clamp, sign, absdiff; f64: sin, cos, tan, asin, acos, atan, atan2, sqrt_f, pow_f, fabs, ln, log10, log2, exp, floor, ceil, round, trunc, fmod, hypot, pi, e, tau</td></tr>
                 <tr><td><code>bits</code></td><td>bit, setbit, clrbit, toggle, popcount, parity</td></tr>
+                <tr><td><code>cast</code></td><td>to_i64, to_i32</td></tr>
                 <tr><td><code>strings</code></td><td>len, char_at, upper, lower, trim, trim_left, trim_right, index, contains, startswith, endswith, repeat, substr, replace, reverse, count, split, split_lines, pad_left, pad_right</td></tr>
                 <tr><td><code>strconv</code></td><td>itoa, atoi, atof, ftoa, fstr, hex, bin, from_base, parse_hex, boolstr</td></tr>
                 <tr><td><code>collections</code></td><td>zeros, filled, sum, product, min, max, index_of, contains, count, reverse, sort, unique, range, sum_f, min_f, max_f, avg_f, index_of_s, contains_s, reverse_s, sort_s, join</td></tr>
@@ -178,20 +191,22 @@
                 <tr><td><code>fs</code></td><td>is_dir, is_file, mkdir, rmdir, list, join, abs</td></tr>
                 <tr><td><code>random</code></td><td>seed, int, float</td></tr>
                 <tr><td><code>process</code></td><td>system, exit, args_count, arg, getenv, args, exec, which</td></tr>
-                <tr><td><code>win</code></td><td>msgbox, beep, tick_ms, console_title, last_error, sleep_ms</td></tr>
+                <tr><td><code>win</code></td><td>msgbox, beep, tick_ms, console_title, last_error, sleep_ms, clip_get, clip_set, open_file, save_file, reg_read, reg_write, screen_width, screen_height, cursor_x, cursor_y, open_url</td></tr>
             </tbody>
         </table>
     </div>
 
     <div class="section" id="packages">
         <h2 data-en="Packages (photon)" data-zh="包管理（photon）">Packages (photon)</h2>
-        <p data-en="photon is the package manager. It is decentralised: a package is just a git repository, usually on GitHub, with no central registry. The command is pho." data-zh="photon 是包管理器，去中心化：一个包就是一个 git 仓库（通常在 GitHub），没有中心化注册表。命令是 pho。">photon is the package manager. It is decentralised: a package is just a git repository, usually on GitHub, with no central registry. The command is pho.</p>
-        <pre class="codeblock"><span class="c"># start a project and add a dependency</span>
+        <p data-en="photon is the package manager. A package is just a git repository, usually on GitHub. On top of that, pho can look packages up by name in a static registry (Lumina-hc/photon-index) served for free from GitHub Pages, jsDelivr and raw.githubusercontent.com, so there is no server to run." data-zh="photon 是包管理器。一个包就是一个 git 仓库（通常在 GitHub）。pho 还能在静态注册表（Lumina-hc/photon-index）里按名字查找包，索引由 GitHub Pages、jsDelivr 和 raw.githubusercontent.com 免费分发，不需要自己跑服务器。">photon is the package manager. A package is just a git repository, usually on GitHub. On top of that, pho can look packages up by name in a static registry (Lumina-hc/photon-index) served for free from GitHub Pages, jsDelivr and raw.githubusercontent.com, so there is no server to run.</p>
+        <pre class="codeblock"><span class="c"># start a project, search the registry and add a package</span>
 pho init myapp
+pho search json
+pho add geometry
 pho add github:Lumina-hc/sample_package@v0.1.0
 pho build</pre>
         <p style="margin-top:1rem; font-size:0.9rem; color:#666;">
-            <span data-en="Packages ship source, a lumina.toml manifest, an optional declaration file (.lumi) and a precompiled .lumc library. Dependencies are resolved recursively and pinned in photon.lock." data-zh="包内含源码、lumina.toml 清单、可选的声明文件（.lumi）和预编译库（.lumc）。依赖会递归解析并钉在 photon.lock 中。">Packages ship source, a lumina.toml manifest, an optional declaration file (.lumi) and a precompiled .lumc library. Dependencies are resolved recursively and pinned in photon.lock.</span>
+            <span data-en="Packages ship source, a lumina.toml manifest, an optional declaration file (.lumi) and a precompiled .lumc library. Dependencies are resolved recursively and pinned in photon.lock. Publishing is one command: pho publish writes packages/&lt;name&gt;.json, and pho publish --pr opens the pull request against the registry for you." data-zh="包内含源码、lumina.toml 清单、可选的声明文件（.lumi）和预编译库（.lumc）。依赖会递归解析并钉在 photon.lock 中。发布只需一条命令：pho publish 生成 packages/&lt;name&gt;.json，pho publish --pr 自动向注册表提 PR。">Packages ship source, a lumina.toml manifest, an optional declaration file (.lumi) and a precompiled .lumc library. Dependencies are resolved recursively and pinned in photon.lock. Publishing is one command: pho publish writes packages/&lt;name&gt;.json, and pho publish --pr opens the pull request against the registry for you.</span>
         </p>
     </div>
 
@@ -204,6 +219,7 @@ pho build</pre>
                 <li><span data-en="Clone the repository:" data-zh="克隆仓库：">Clone the repository:</span> <code>git clone https://github.com/Lumina-hc/LuminaLang.git</code></li>
                 <li><span data-en="Build the compiler:" data-zh="构建编译器：">Build the compiler:</span> <code>go build -o luminalang.exe .</code></li>
                 <li><span data-en="Compile a program:" data-zh="编译程序：">Compile a program:</span> <code>luminalang examples/test_bool_literals.lum</code></li>
+                <li><span data-en="Or compile and run in one step:" data-zh="或一步编译并运行：">Or compile and run in one step:</span> <code>luminalang run examples/tools/notes.lum set --key lang --value LuminaLang</code></li>
                 <li><span data-en="Run it:" data-zh="运行：">Run it:</span> <code>.\test_bool_literals.exe</code></li>
             </ol>
         </div>

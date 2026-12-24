@@ -6,16 +6,18 @@ import (
 	"luminalang/lexer"
 	"luminalang/parser"
 	"os"
+	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
 )
 
-const version = "1.0.0"
+const version = "2.0.0"
 
 func usage() {
 	fmt.Printf("LuminaLang v%s (LLVM backend)\n", version)
 	fmt.Println("Usage: luminalang <file.lum> [options]")
+	fmt.Println("       luminalang run <file.lum> [program args...]")
 	fmt.Println("Options:")
 	fmt.Println("  -o <path>        output executable path")
 	fmt.Println("  -S, --emit-llvm  write LLVM IR instead of compiling")
@@ -32,8 +34,110 @@ func die(msg string) {
 	os.Exit(1)
 }
 
+func applyPaths(extraPaths []string) {
+	if len(extraPaths) == 0 {
+		return
+	}
+	sep := string(os.PathListSeparator)
+	joined := strings.Join(extraPaths, sep)
+	if existing := os.Getenv("LUMINA_PATH"); existing != "" {
+		joined += sep + existing
+	}
+	os.Setenv("LUMINA_PATH", joined)
+}
+
+func compileFile(filename, outPath, optLevel string) error {
+	source, err := os.ReadFile(filename)
+	if err != nil {
+		return fmt.Errorf("cannot read file '%s': %v", filename, err)
+	}
+	tokens, err := lexer.New(string(source)).Tokenize()
+	if err != nil {
+		return err
+	}
+	prog, err := parser.New(tokens).Parse()
+	if err != nil {
+		return err
+	}
+	return compiler.CompileFile(prog, outPath, optLevel, filepath.Dir(filename))
+}
+
+func runFile(args []string) {
+	optLevel := "2"
+	var extraPaths []string
+	filename := ""
+	var progArgs []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if filename != "" {
+			progArgs = append(progArgs, a)
+			continue
+		}
+		switch a {
+		case "-h", "--help":
+			usage()
+			return
+		case "-O":
+			if i+1 >= len(args) {
+				die("error: '-O' requires a level 0-3")
+			}
+			optLevel = args[i+1]
+			i++
+		case "-I":
+			if i+1 >= len(args) {
+				die("error: '-I' requires a directory")
+			}
+			extraPaths = append(extraPaths, args[i+1])
+			i++
+		default:
+			if strings.HasPrefix(a, "-O") && len(a) > 2 {
+				optLevel = a[2:]
+				continue
+			}
+			if strings.HasPrefix(a, "-") {
+				die("error: unknown option '" + a + "'")
+			}
+			filename = a
+		}
+	}
+	if filename == "" {
+		usage()
+		os.Exit(1)
+	}
+	applyPaths(extraPaths)
+	dir, err := os.MkdirTemp("", "luminarun-*")
+	if err != nil {
+		die("error: cannot create build dir: " + err.Error())
+	}
+	exe := filepath.Join(dir, "prog")
+	if goruntime.GOOS == "windows" {
+		exe += ".exe"
+	}
+	if err := compileFile(filename, exe, optLevel); err != nil {
+		os.RemoveAll(dir)
+		die(err.Error())
+	}
+	cmd := exec.Command(exe, progArgs...)
+	cmd.Dir = "."
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	runErr := cmd.Run()
+	os.RemoveAll(dir)
+	if runErr != nil {
+		if ee, ok := runErr.(*exec.ExitError); ok {
+			os.Exit(ee.ExitCode())
+		}
+		die("error: " + runErr.Error())
+	}
+}
+
 func main() {
 	args := os.Args[1:]
+	if len(args) > 0 && args[0] == "run" {
+		runFile(args[1:])
+		return
+	}
 
 	filename := ""
 	outPath := ""
@@ -94,14 +198,7 @@ func main() {
 		}
 	}
 
-	if len(extraPaths) > 0 {
-		sep := string(os.PathListSeparator)
-		joined := strings.Join(extraPaths, sep)
-		if existing := os.Getenv("LUMINA_PATH"); existing != "" {
-			joined += sep + existing
-		}
-		os.Setenv("LUMINA_PATH", joined)
-	}
+	applyPaths(extraPaths)
 
 	if buildLib {
 		dir, cleanup, err := compiler.StdlibDir()

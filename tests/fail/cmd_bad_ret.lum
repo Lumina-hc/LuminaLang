@@ -1,0 +1,3 @@
+cmd bad "Wrong return type" (x: string) string {
+    back x
+}

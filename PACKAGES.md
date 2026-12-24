@@ -247,6 +247,64 @@ To release a new version, bump the tag (`v0.2.0`), rebuild the `.lumc`, and push
 the new tag. Never move an existing tag: consumers who pinned it would silently
 get different code.
 
+### The photon-index registry
+
+`pho` can also find packages by name through a static registry,
+`Lumina-hc/photon-index`. Nothing has to be hosted or paid for: the registry is
+just a public GitHub repository whose JSON files are mirrored for free by
+jsDelivr, raw.githubusercontent.com and GitHub Pages. `pho` tries the mirrors in
+that order, falls back to the next one on failure, and keeps the last good copy
+in `~/.photon/index.json` (or `$PHOTON_HOME/index.json`) so `search` and
+`add <name>` keep working offline. Set `PHOTON_INDEX` to a comma-separated URL
+list (or a local file path) to override the mirrors.
+
+```bash
+pho search json        # search names, tags and descriptions
+pho update             # refresh the cached index now (search/update/add refresh lazily)
+pho add geometry       # install packages/geometry.json by name
+pho publish            # write .photon-publish/packages/<name>.json
+pho publish --pr       # open a pull request in photon-index (needs GITHUB_TOKEN)
+```
+
+The registry repository looks like this:
+
+```
+photon-index/
+├── index.json               # generated: {"updated_at": ..., "packages": [...]}
+├── packages/
+│   └── <name>.json          # one hand-checked entry per package
+├── schema.json              # JSON Schema for entries and the index
+├── scripts/
+│   ├── scan.py              # discovers GitHub repos with topic luminalang-package
+│   └── build_index.py       # validates packages/ and rebuilds index.json
+└── .github/workflows/
+    ├── update.yml           # daily + manual scan, rebuild and commit
+    └── validate.yml         # checks every pull request
+```
+
+An entry records `name`, `repo` (`github:owner/repo`), `ref` (the tag), `version`,
+`description`, `tags`, `license`, `authors` and the `commit` SHA the tag pointed
+to when the entry was written. The commit field is informational; `pho` still
+resolves `ref` to a commit itself and pins it in `photon.lock`.
+
+`pho publish` builds the entry from your `lumina.toml` and git metadata: it reads
+`origin` to derive `owner/repo`, takes `version` from the manifest, requires the
+matching tag (`v<version>`) to exist locally, and records its commit. Run it in
+the package repository, then copy `.photon-publish/packages/<name>.json` into
+`packages/` in a pull request, or let `--pr` create the branch
+(`pkg/<name>-<version>`), commit the file and open the pull request with the
+GitHub API.
+
+Auto-discovery: tag your repository with the `luminalang-package` topic and the
+daily workflow finds it, reads `lumina.toml` from the default branch and records
+the latest tag. Entries marked `"pinned": true` are never overwritten by the
+scanner. Adding a file by hand through a pull request always works and does not
+depend on the scanner.
+
+Because the index is static, there is no server-side gatekeeper to poison:
+every change to `packages/` goes through a pull request, CI validates the schema
+and rebuilds `index.json`, and the consumer side pins commits in `photon.lock`.
+
 ### Testing locally before publishing
 
 You do not need to push to test a package. Point `pho` at a local path (which
@@ -574,6 +632,42 @@ luminalang -c src/mylib.lum -o src/mylib.lumc
 使用方用 `pho add github:YOU/mylib@v0.1.0` 钉住它；`pho` 把标签解析成 commit 并记录进 `photon.lock`。使用方也可以钉分支（`@main`）或裸 commit，但标签才能保证可复现构建。
 
 发布新版本时，把标签升一版（`v0.2.0`）、重新生成 `.lumc` 并推送新标签。**永远不要移动已经存在的标签**：钉住它的使用方会悄悄拿到不同的代码。
+
+### photon-index 注册表
+
+`pho` 还可以按包名在静态注册表 `Lumina-hc/photon-index` 里查找包。不需要买服务器或任何付费托管：注册表就是一个公开的 GitHub 仓库，里面的 JSON 文件由 jsDelivr、raw.githubusercontent.com 和 GitHub Pages 免费分发。`pho` 按这个顺序依次尝试镜像，失败就切下一个，并把最后一次成功的索引缓存在 `~/.photon/index.json`（或 `$PHOTON_HOME/index.json`），所以断网时 `search` 和 `add <name>` 仍可用。设置 `PHOTON_INDEX` 为逗号分隔的 URL 列表（或本地文件路径）可以覆盖镜像。
+
+```bash
+pho search json        # 搜索包名、标签和描述
+pho update             # 立即刷新缓存的索引（search/update/add 平时会按需刷新）
+pho add geometry       # 按名字安装 packages/geometry.json
+pho publish            # 生成 .photon-publish/packages/<name>.json
+pho publish --pr       # 在 photon-index 里自动开 PR（需要 GITHUB_TOKEN）
+```
+
+注册表仓库结构：
+
+```
+photon-index/
+├── index.json               # 自动生成：{"updated_at": ..., "packages": [...]}
+├── packages/
+│   └── <name>.json          # 每个包一份经人工审核的条目
+├── schema.json              # 条目与索引的 JSON Schema
+├── scripts/
+│   ├── scan.py              # 扫描打了 luminalang-package topic 的 GitHub 仓库
+│   └── build_index.py       # 校验 packages/ 并重建 index.json
+└── .github/workflows/
+    ├── update.yml           # 每天定时 + 手动触发扫描、重建并提交
+    └── validate.yml         # 校验每个 pull request
+```
+
+条目记录 `name`、`repo`（`github:owner/repo`）、`ref`（标签）、`version`、`description`、`tags`、`license`、`authors`，以及写入条目时标签指向的 `commit` SHA。`commit` 仅供展示；`pho` 安装时仍会自己把 `ref` 解析成 commit 并钉进 `photon.lock`。
+
+`pho publish` 会从 `lumina.toml` 和 git 元数据生成条目：读 `origin` 推导 `owner/repo`，版本取清单里的 `version`，要求本地已存在匹配的标签（`v<version>`），并记录它的 commit。在包仓库根目录运行后，把 `.photon-publish/packages/<name>.json` 拷进 `photon-index` 的 `packages/` 并提 PR；或者设置 `GITHUB_TOKEN` 后运行 `pho publish --pr`，由 GitHub API 自动建分支（`pkg/<name>-<version>`）、提交文件并开 PR。
+
+自动发现：给仓库打上 `luminalang-package` topic，每日工作流就会找到它，从默认分支读取 `lumina.toml` 并记录最新标签。标了 `"pinned": true` 的条目不会被扫描器覆盖。通过 PR 手动添加条目也始终可用，不依赖扫描器。
+
+因为索引是静态的，也就没有可以被单点攻破的服务端：对 `packages/` 的每次修改都走 pull request，CI 校验格式并重建 `index.json`，使用方再由 `photon.lock` 钉死 commit。
 
 ### 发布前本地测试
 

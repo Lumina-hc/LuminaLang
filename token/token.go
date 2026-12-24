@@ -61,6 +61,12 @@ const (
 	TK_FLOAT
 	TK_LBRACKET
 	TK_RBRACKET
+	TK_EXTERN
+	TK_LINK
+	TK_I64
+	TK_MAP
+	TK_FSTRING
+	TK_CMD
 )
 
 type Token struct {

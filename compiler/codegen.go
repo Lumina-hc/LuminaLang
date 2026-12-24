@@ -171,6 +171,9 @@ func (c *Compiler) genProgram() (string, error) {
 		if c.libMods[c.fnModule[n]] {
 			continue
 		}
+		if c.functions[n].Extern {
+			continue
+		}
 		txt, err := c.genFunction(n, c.functions[n])
 		if err != nil {
 			return "", err
@@ -179,9 +182,21 @@ func (c *Compiler) genProgram() (string, error) {
 		emitted[n] = true
 	}
 
+	if c.emitModule == "" && len(c.cmdDecls()) > 0 {
+		txt, err := c.genCmdMain()
+		if err != nil {
+			return "", err
+		}
+		fns = append(fns, txt)
+	}
+
 	var ext []string
 	for _, n := range names {
 		if emitted[n] {
+			continue
+		}
+		if c.functions[n].Extern {
+			ext = append(ext, newExternDecl(c.functions[n]))
 			continue
 		}
 		ext = append(ext, fmt.Sprintf("declare %s @%s(%s)", irType(typeFromName(c.functions[n].RetType)), mangle(n), irParams(c.functions[n])))
@@ -211,6 +226,25 @@ func (c *Compiler) genProgram() (string, error) {
 	return b.String(), nil
 }
 
+func externCName(fn *ast.FnDecl) string {
+	if fn.CName != "" {
+		return fn.CName
+	}
+	return fn.Name
+}
+
+func newExternDecl(fn *ast.FnDecl) string {
+	params := make([]string, len(fn.Params))
+	for i, p := range fn.Params {
+		params[i] = externABIType(typeFromName(p.Type))
+	}
+	ret := typeFromName(fn.RetType)
+	if ret == TInvalid {
+		ret = TInt
+	}
+	return fmt.Sprintf("declare %s @%s(%s)", externABIType(ret), externCName(fn), strings.Join(params, ", "))
+}
+
 func declText() string {
 	sig := make(map[string]builtin)
 	for _, b := range builtins {
@@ -234,8 +268,33 @@ func declText() string {
 		sb.WriteString(fmt.Sprintf("declare %s @%s(%s)\n", abiType(b.ret), n, strings.Join(params, ", ")))
 	}
 	sb.WriteString(sliceDeclText)
+	sb.WriteString(runtimeDeclText)
 	return sb.String()
 }
+
+const runtimeDeclText = `declare i8* @lum_map_new()
+declare void @lum_map_set(i8*, i8*, i8*)
+declare i8* @lum_map_get(i8*, i8*)
+declare i64 @lum_map_has(i8*, i8*)
+declare i64 @lum_map_del(i8*, i8*)
+declare i64 @lum_map_len(i8*)
+declare i8* @lum_map_keys(i8*)
+declare void @lum_map_clear(i8*)
+declare i8* @lum_fmt_int(i64)
+declare i8* @lum_fmt_f64(double)
+declare i8* @lum_fmt_bool(i32)
+declare void @lum_panic(i8*)
+declare i64 @lum_cli_argc()
+declare i8* @lum_cli_argv(i64)
+declare i64 @lum_cli_parse(i64, i8*, i8*, i8*)
+declare i8* @lum_cli_str(i64)
+declare i64 @lum_cli_int(i64)
+declare double @lum_cli_f64(i64)
+declare i64 @lum_cli_bool(i64)
+declare i8* @lum_cli_slice(i64)
+declare void @lum_cli_list(i64, i8*, i8*)
+declare void @lum_cli_unknown(i8*, i64, i8*, i8*)
+`
 
 const sliceDeclText = `declare i64 @lum_slice_len(i8*)
 declare i8* @lum_slice_new(i64)
@@ -373,7 +432,7 @@ func zeroValue(t Type) string {
 	switch t {
 	case TBool:
 		return "false"
-	case TStr, TSliceInt, TSliceFloat, TSliceBool, TSliceStr:
+	case TStr, TSliceInt, TSliceFloat, TSliceBool, TSliceStr, TMap:
 		return "null"
 	}
 	return "0"
@@ -414,7 +473,7 @@ func (c *Compiler) genStmt(f *irFn, ctx *fnCtx, st ast.Stmt) error {
 		}
 		if v.Type != "" {
 			dt := typeFromName(v.Type)
-			if dt != t {
+			if !compatible(dt, t) {
 				return fmt.Errorf("compile error: variable '%s' declared as %s but initialised with %s", v.Name, dt, t)
 			}
 			t = dt
@@ -435,7 +494,7 @@ func (c *Compiler) genStmt(f *irFn, ctx *fnCtx, st ast.Stmt) error {
 		if !ok {
 			return fmt.Errorf("compile error: undefined variable '%s'", v.Name)
 		}
-		if s.typ != t {
+		if !compatible(s.typ, t) {
 			return fmt.Errorf("compile error: cannot assign %s to variable '%s' of type %s", t, v.Name, s.typ)
 		}
 		f.store(s, val)
@@ -469,7 +528,7 @@ func (c *Compiler) genStmt(f *irFn, ctx *fnCtx, st ast.Stmt) error {
 				return err
 			}
 		}
-		if t != f.ret {
+		if !compatible(f.ret, t) {
 			return fmt.Errorf("compile error: function returns %s but 'back' returns %s", f.ret, t)
 		}
 		f.term("ret " + irType(f.ret) + " " + val)
@@ -509,12 +568,12 @@ func (c *Compiler) genCond(f *irFn, ctx *fnCtx, e ast.Expr) (string, error) {
 	switch t {
 	case TBool:
 		return val, nil
-	case TInt:
+	case TInt, TI64:
 		r := f.tmp()
 		f.emit(fmt.Sprintf("%s = icmp ne i64 %s, 0", r, val))
 		return r, nil
 	}
-	return "", fmt.Errorf("compile error: condition must be i32 or bool, got %s", t)
+	return "", fmt.Errorf("compile error: condition must be i32, i64 or bool, got %s", t)
 }
 
 func (c *Compiler) genBlock(f *irFn, ctx *fnCtx, stmts []ast.Stmt) error {
@@ -605,19 +664,35 @@ func (c *Compiler) genForIn(f *irFn, ctx *fnCtx, s *ast.ForInStmt) error {
 	if err != nil {
 		return err
 	}
-	if t != TStr {
-		return fmt.Errorf("compile error: 'for...in' requires a string")
+	seq := iter
+	var elem Type
+	switch {
+	case t == TStr:
+		elem = TStr
+	case t == TMap:
+		keys := f.tmp()
+		f.emit(fmt.Sprintf("%s = call i8* @lum_map_keys(i8* %s)", keys, iter))
+		seq = keys
+		elem = TStr
+	case isSlice(t):
+		elem = sliceElem(t)
+	default:
+		return fmt.Errorf("compile error: 'for...in' requires a string, slice or map, got %s", t)
 	}
 	ctx.pushScope()
 	defer ctx.popScope()
 	if ctx.declaredHere(s.VarName) {
 		return fmt.Errorf("compile error: variable '%s' already declared in this scope", s.VarName)
 	}
-	slot := f.newSlot(s.VarName, TStr)
+	slot := f.newSlot(s.VarName, elem)
 	ctx.declare(s.VarName, slot)
 
 	lenr := f.tmp()
-	f.emit(fmt.Sprintf("%s = call i64 @lum_utf8_len(i8* %s)", lenr, iter))
+	if t == TStr {
+		f.emit(fmt.Sprintf("%s = call i64 @lum_utf8_len(i8* %s)", lenr, iter))
+	} else {
+		f.emit(fmt.Sprintf("%s = call i64 @lum_slice_len(i8* %s)", lenr, seq))
+	}
 	idxp := f.tmp()
 	f.alloc(fmt.Sprintf("%s = alloca i64", idxp))
 	f.emit(fmt.Sprintf("store i64 0, i64* %s", idxp))
@@ -636,9 +711,23 @@ func (c *Compiler) genForIn(f *irFn, ctx *fnCtx, s *ast.ForInStmt) error {
 	f.term(fmt.Sprintf("br i1 %s, label %%%s, label %%%s", cv, bodyL, after))
 
 	f.place(bodyL)
-	ch := f.tmp()
-	f.emit(fmt.Sprintf("%s = call i8* @lum_utf8_at(i8* %s, i64 %s)", ch, iter, iv))
-	f.store(slot, ch)
+	var val string
+	if t == TStr {
+		ch := f.tmp()
+		f.emit(fmt.Sprintf("%s = call i8* @lum_utf8_at(i8* %s, i64 %s)", ch, iter, iv))
+		val = ch
+	} else {
+		r := f.tmp()
+		f.emit(fmt.Sprintf("%s = call %s @%s(i8* %s, i64 %s)", r, sliceAtom(elem), sliceGetFn(elem), seq, iv))
+		if elem == TBool {
+			b := f.tmp()
+			f.emit(fmt.Sprintf("%s = icmp ne i64 %s, 0", b, r))
+			val = b
+		} else {
+			val = r
+		}
+	}
+	f.store(slot, val)
 	f.loops = append(f.loops, loopInfo{cont: incrL, brk: after})
 	for _, st := range s.Body {
 		if err := c.genStmt(f, ctx, st); err != nil {
@@ -700,21 +789,21 @@ func (c *Compiler) genExpr(f *irFn, ctx *fnCtx, e ast.Expr) (string, Type, error
 		case token.TK_MINUS:
 			r := f.tmp()
 			switch t {
-			case TInt:
+			case TInt, TI64:
 				f.emit(fmt.Sprintf("%s = sub i64 0, %s", r, val))
-				return r, TInt, nil
+				return r, t, nil
 			case TFloat:
 				f.emit(fmt.Sprintf("%s = fneg double %s", r, val))
 				return r, TFloat, nil
 			}
 			return "", TInvalid, fmt.Errorf("compile error: cannot negate %s", t)
 		case token.TK_TILDE:
-			if t != TInt {
+			if t != TInt && t != TI64 {
 				return "", TInvalid, fmt.Errorf("compile error: cannot apply ~ to %s", t)
 			}
 			r := f.tmp()
 			f.emit(fmt.Sprintf("%s = xor i64 %s, -1", r, val))
-			return r, TInt, nil
+			return r, t, nil
 		case token.TK_NOT:
 			if t != TBool {
 				return "", TInvalid, fmt.Errorf("compile error: cannot apply 'not' to %s", t)
@@ -734,8 +823,62 @@ func (c *Compiler) genExpr(f *irFn, ctx *fnCtx, e ast.Expr) (string, Type, error
 		r := f.tmp()
 		f.emit(fmt.Sprintf("%s = call i64 @lum_input()", r))
 		return r, TInt, nil
+	case *ast.InterpString:
+		return c.genInterp(f, ctx, v)
 	}
 	return "", TInvalid, fmt.Errorf("compile error: unknown expression type")
+}
+
+func (c *Compiler) toStr(f *irFn, val string, t Type) (string, error) {
+	switch t {
+	case TStr:
+		return val, nil
+	case TInt, TI64:
+		r := f.tmp()
+		f.emit(fmt.Sprintf("%s = call i8* @lum_fmt_int(i64 %s)", r, val))
+		return r, nil
+	case TFloat:
+		r := f.tmp()
+		f.emit(fmt.Sprintf("%s = call i8* @lum_fmt_f64(double %s)", r, val))
+		return r, nil
+	case TBool:
+		z := f.tmp()
+		f.emit(fmt.Sprintf("%s = zext i1 %s to i32", z, val))
+		r := f.tmp()
+		f.emit(fmt.Sprintf("%s = call i8* @lum_fmt_bool(i32 %s)", r, z))
+		return r, nil
+	}
+	return "", fmt.Errorf("compile error: cannot interpolate a value of type %s", t)
+}
+
+func (c *Compiler) genInterp(f *irFn, ctx *fnCtx, v *ast.InterpString) (string, Type, error) {
+	cur := ""
+	started := false
+	for _, part := range v.Parts {
+		val, t, err := c.genExpr(f, ctx, part)
+		if err != nil {
+			return "", TInvalid, err
+		}
+		s, err := c.toStr(f, val, t)
+		if err != nil {
+			return "", TInvalid, err
+		}
+		if !started {
+			cur = s
+			started = true
+			continue
+		}
+		n := f.tmp()
+		f.emit(fmt.Sprintf("%s = call i8* @lum_str_concat(i8* %s, i8* %s)", n, cur, s))
+		cur = n
+	}
+	if !started {
+		name, length := c.addString("")
+		p := f.tmp()
+		f.emit(fmt.Sprintf("%s = getelementptr inbounds [%d x i8], [%d x i8]* %s, i64 0, i64 0", p, length, length, name))
+		cur = p
+	}
+	return cur, TStr, nil
 }
 
 func (c *Compiler) genBinary(f *irFn, ctx *fnCtx, v *ast.BinaryExpr) (string, Type, error) {
@@ -749,12 +892,13 @@ func (c *Compiler) genBinary(f *irFn, ctx *fnCtx, v *ast.BinaryExpr) (string, Ty
 	}
 
 	intArith := func(op string) (string, Type, error) {
-		if lt != TInt || rt != TInt {
-			return "", TInvalid, fmt.Errorf("compile error: operator requires i32 operands, got %s and %s", lt, rt)
+		w, ok := widen(lt, rt)
+		if !ok || (w != TInt && w != TI64) {
+			return "", TInvalid, fmt.Errorf("compile error: operator requires matching integer operands, got %s and %s", lt, rt)
 		}
 		t := f.tmp()
 		f.emit(fmt.Sprintf("%s = %s i64 %s, %s", t, op, l, r))
-		return t, TInt, nil
+		return t, w, nil
 	}
 
 	floatArith := func(op string) (string, Type, error) {
@@ -791,19 +935,21 @@ func (c *Compiler) genBinary(f *irFn, ctx *fnCtx, v *ast.BinaryExpr) (string, Ty
 		if lt == TFloat && rt == TFloat {
 			return floatArith("fdiv")
 		}
-		if lt != TInt || rt != TInt {
-			return "", TInvalid, fmt.Errorf("compile error: operator '/' requires i32 operands, got %s and %s", lt, rt)
+		w, ok := widen(lt, rt)
+		if !ok || (w != TInt && w != TI64) {
+			return "", TInvalid, fmt.Errorf("compile error: operator '/' requires matching integer operands, got %s and %s", lt, rt)
 		}
 		t := f.tmp()
 		f.emit(fmt.Sprintf("%s = call i64 @lum_div(i64 %s, i64 %s)", t, l, r))
-		return t, TInt, nil
+		return t, w, nil
 	case token.TK_PERCENT:
-		if lt != TInt || rt != TInt {
-			return "", TInvalid, fmt.Errorf("compile error: operator '%%' requires i32 operands, got %s and %s", lt, rt)
+		w, ok := widen(lt, rt)
+		if !ok || (w != TInt && w != TI64) {
+			return "", TInvalid, fmt.Errorf("compile error: operator '%%' requires matching integer operands, got %s and %s", lt, rt)
 		}
 		t := f.tmp()
 		f.emit(fmt.Sprintf("%s = call i64 @lum_mod(i64 %s, i64 %s)", t, l, r))
-		return t, TInt, nil
+		return t, w, nil
 	case token.TK_AMP:
 		return intArith("and")
 	case token.TK_PIPE:
@@ -866,10 +1012,11 @@ func (c *Compiler) genLogical(f *irFn, ctx *fnCtx, v *ast.BinaryExpr) (string, T
 }
 
 func (c *Compiler) genCompare(f *irFn, lt, rt Type, l, r string, op token.TokenType) (string, Type, error) {
-	if lt != rt {
+	w, ok := widen(lt, rt)
+	if !ok {
 		return "", TInvalid, fmt.Errorf("compile error: cannot compare %s and %s", lt, rt)
 	}
-	switch lt {
+	switch w {
 	case TStr:
 		e := f.tmp()
 		f.emit(fmt.Sprintf("%s = call i32 @lum_str_eq(i8* %s, i8* %s)", e, l, r))
@@ -888,7 +1035,7 @@ func (c *Compiler) genCompare(f *irFn, lt, rt Type, l, r string, op token.TokenT
 		}
 		f.emit(fmt.Sprintf("%s = icmp %s i1 %s, %s", b, cc, l, r))
 		return b, TBool, nil
-	case TInt:
+	case TInt, TI64:
 		b := f.tmp()
 		cc := map[token.TokenType]string{
 			token.TK_EQ: "eq", token.TK_NEQ: "ne",
@@ -916,6 +1063,9 @@ func (c *Compiler) genCall(f *irFn, ctx *fnCtx, v *ast.CallExpr) (string, Type, 
 		return c.genSliceCall(f, ctx, v)
 	}
 	if target.kind == 1 {
+		if fn.Extern {
+			return c.genExternCall(f, ctx, v, fn)
+		}
 		if len(v.Args) != len(fn.Params) {
 			return "", TInvalid, fmt.Errorf("compile error: function '%s' expects %d args, got %d", v.Callee, len(fn.Params), len(v.Args))
 		}
@@ -926,7 +1076,7 @@ func (c *Compiler) genCall(f *irFn, ctx *fnCtx, v *ast.CallExpr) (string, Type, 
 				return "", TInvalid, err
 			}
 			pt := typeFromName(fn.Params[i].Type)
-			if at != pt {
+			if !compatible(pt, at) {
 				return "", TInvalid, fmt.Errorf("compile error: argument %d of '%s' expects %s, got %s", i+1, v.Callee, pt, at)
 			}
 			args = append(args, irType(pt)+" "+val)
@@ -939,6 +1089,19 @@ func (c *Compiler) genCall(f *irFn, ctx *fnCtx, v *ast.CallExpr) (string, Type, 
 
 	full := target.builtin
 	b := builtins[full]
+	if full == "sys.to_i64" || full == "sys.to_i32" {
+		if len(v.Args) != 1 {
+			return "", TInvalid, fmt.Errorf("compile error: function '%s' expects 1 arg, got %d", v.Callee, len(v.Args))
+		}
+		val, at, err := c.genExpr(f, ctx, v.Args[0])
+		if err != nil {
+			return "", TInvalid, err
+		}
+		if at != b.args[0] {
+			return "", TInvalid, fmt.Errorf("compile error: argument 1 of '%s' expects %s, got %s", v.Callee, b.args[0], at)
+		}
+		return val, b.ret, nil
+	}
 	if b.print != "" {
 		if len(v.Args) != 1 {
 			return "", TInvalid, fmt.Errorf("compile error: function '%s' expects 1 arg, got %d", v.Callee, len(v.Args))
@@ -963,7 +1126,7 @@ func (c *Compiler) genCall(f *irFn, ctx *fnCtx, v *ast.CallExpr) (string, Type, 
 			return "", TInvalid, err
 		}
 		want := b.args[i]
-		if want != TAny && at != want {
+		if want != TAny && !compatible(want, at) {
 			return "", TInvalid, fmt.Errorf("compile error: argument %d of '%s' expects %s, got %s", i+1, v.Callee, want, at)
 		}
 		if at == TBool {
@@ -981,6 +1144,51 @@ func (c *Compiler) genCall(f *irFn, ctx *fnCtx, v *ast.CallExpr) (string, Type, 
 		return b2, TBool, nil
 	}
 	return t, b.ret, nil
+}
+
+func (c *Compiler) genExternCall(f *irFn, ctx *fnCtx, v *ast.CallExpr, fn *ast.FnDecl) (string, Type, error) {
+	if len(v.Args) != len(fn.Params) {
+		return "", TInvalid, fmt.Errorf("compile error: function '%s' expects %d args, got %d", v.Callee, len(fn.Params), len(v.Args))
+	}
+	args := make([]string, 0, len(v.Args))
+	for i, a := range v.Args {
+		val, at, err := c.genExpr(f, ctx, a)
+		if err != nil {
+			return "", TInvalid, err
+		}
+		pt := typeFromName(fn.Params[i].Type)
+		if !compatible(pt, at) {
+			return "", TInvalid, fmt.Errorf("compile error: argument %d of '%s' expects %s, got %s", i+1, v.Callee, pt, at)
+		}
+		switch pt {
+		case TInt:
+			t := f.tmp()
+			f.emit(fmt.Sprintf("%s = trunc i64 %s to i32", t, val))
+			val = t
+		case TBool:
+			t := f.tmp()
+			f.emit(fmt.Sprintf("%s = zext i1 %s to i32", t, val))
+			val = t
+		}
+		args = append(args, externABIType(pt)+" "+val)
+	}
+	ret := typeFromName(fn.RetType)
+	if ret == TInvalid {
+		ret = TInt
+	}
+	t := f.tmp()
+	f.emit(fmt.Sprintf("%s = call %s @%s(%s)", t, externABIType(ret), externCName(fn), strings.Join(args, ", ")))
+	switch ret {
+	case TInt:
+		r := f.tmp()
+		f.emit(fmt.Sprintf("%s = sext i32 %s to i64", r, t))
+		return r, TInt, nil
+	case TBool:
+		r := f.tmp()
+		f.emit(fmt.Sprintf("%s = icmp ne i32 %s, 0", r, t))
+		return r, TBool, nil
+	}
+	return t, ret, nil
 }
 
 func (c *Compiler) emitPrint(f *irFn, stem, val string, t Type) (string, error) {
@@ -1110,6 +1318,18 @@ func (c *Compiler) genSliceGet(f *irFn, ctx *fnCtx, v *ast.IndexExpr) (string, T
 	if err != nil {
 		return "", TInvalid, err
 	}
+	if st == TMap {
+		key, kt, err := c.genExpr(f, ctx, v.Index)
+		if err != nil {
+			return "", TInvalid, err
+		}
+		if kt != TStr {
+			return "", TInvalid, fmt.Errorf("compile error: map key must be string, got %s", kt)
+		}
+		r := f.tmp()
+		f.emit(fmt.Sprintf("%s = call i8* @lum_map_get(i8* %s, i8* %s)", r, sl, key))
+		return r, TStr, nil
+	}
 	elem := sliceElem(st)
 	if elem == TInvalid {
 		return "", TInvalid, fmt.Errorf("compile error: cannot index a value of type %s", st)
@@ -1136,6 +1356,26 @@ func (c *Compiler) genSliceSet(f *irFn, ctx *fnCtx, v *ast.IndexAssignStmt) erro
 	s, ok := ctx.lookup(v.Name)
 	if !ok {
 		return fmt.Errorf("compile error: undefined variable '%s'", v.Name)
+	}
+	if s.typ == TMap {
+		m := f.tmp()
+		f.emit(fmt.Sprintf("%s = load i8*, i8** %s", m, s.ptr))
+		key, kt, err := c.genExpr(f, ctx, v.Index)
+		if err != nil {
+			return err
+		}
+		if kt != TStr {
+			return fmt.Errorf("compile error: map key must be string, got %s", kt)
+		}
+		val, vt, err := c.genExpr(f, ctx, v.Value)
+		if err != nil {
+			return err
+		}
+		if vt != TStr {
+			return fmt.Errorf("compile error: cannot assign %s to element of map", vt)
+		}
+		f.emit(fmt.Sprintf("call void @lum_map_set(i8* %s, i8* %s, i8* %s)", m, key, val))
+		return nil
 	}
 	elem := sliceElem(s.typ)
 	if elem == TInvalid {
@@ -1181,8 +1421,12 @@ func (c *Compiler) genSliceCall(f *irFn, ctx *fnCtx, v *ast.CallExpr) (string, T
 			fn = "lum_utf8_len"
 		case TSliceInt, TSliceFloat, TSliceBool, TSliceStr:
 			fn = "lum_slice_len"
+		case TMap:
+			r := f.tmp()
+			f.emit(fmt.Sprintf("%s = call i64 @lum_map_len(i8* %s)", r, val))
+			return r, TInt, nil
 		default:
-			return "", TInvalid, fmt.Errorf("compile error: 'len' expects a string or slice, got %s", t)
+			return "", TInvalid, fmt.Errorf("compile error: 'len' expects a string, slice or map, got %s", t)
 		}
 		r := f.tmp()
 		f.emit(fmt.Sprintf("%s = call i64 @%s(i8* %s)", r, fn, val))
@@ -1213,6 +1457,151 @@ func (c *Compiler) genSliceCall(f *irFn, ctx *fnCtx, v *ast.CallExpr) (string, T
 		r := f.tmp()
 		f.emit(fmt.Sprintf("%s = call i8* @%s(i8* %s, %s %s)", r, slicePushFn(elem), sl, sliceAtom(elem), z))
 		return r, st, nil
+	}
+	return c.genCoreCall(f, ctx, v)
+}
+
+func (c *Compiler) genCoreCall(f *irFn, ctx *fnCtx, v *ast.CallExpr) (string, Type, error) {
+	arg := func(i int, want Type) (string, error) {
+		val, at, err := c.genExpr(f, ctx, v.Args[i])
+		if err != nil {
+			return "", err
+		}
+		if !compatible(want, at) {
+			return "", fmt.Errorf("compile error: argument %d of '%s' expects %s, got %s", i+1, v.Callee, want, at)
+		}
+		return val, nil
+	}
+	need := func(n int) error {
+		if len(v.Args) != n {
+			return fmt.Errorf("compile error: '%s' expects %d arguments, got %d", v.Callee, n, len(v.Args))
+		}
+		return nil
+	}
+	switch v.Callee {
+	case "map_new":
+		if err := need(0); err != nil {
+			return "", TInvalid, err
+		}
+		r := f.tmp()
+		f.emit(fmt.Sprintf("%s = call i8* @lum_map_new()", r))
+		return r, TMap, nil
+	case "map_get":
+		if err := need(2); err != nil {
+			return "", TInvalid, err
+		}
+		m, err := arg(0, TMap)
+		if err != nil {
+			return "", TInvalid, err
+		}
+		k, err := arg(1, TStr)
+		if err != nil {
+			return "", TInvalid, err
+		}
+		r := f.tmp()
+		f.emit(fmt.Sprintf("%s = call i8* @lum_map_get(i8* %s, i8* %s)", r, m, k))
+		return r, TStr, nil
+	case "map_set":
+		if err := need(3); err != nil {
+			return "", TInvalid, err
+		}
+		m, err := arg(0, TMap)
+		if err != nil {
+			return "", TInvalid, err
+		}
+		k, err := arg(1, TStr)
+		if err != nil {
+			return "", TInvalid, err
+		}
+		val, err := arg(2, TStr)
+		if err != nil {
+			return "", TInvalid, err
+		}
+		f.emit(fmt.Sprintf("call void @lum_map_set(i8* %s, i8* %s, i8* %s)", m, k, val))
+		return "0", TInt, nil
+	case "map_has":
+		if err := need(2); err != nil {
+			return "", TInvalid, err
+		}
+		m, err := arg(0, TMap)
+		if err != nil {
+			return "", TInvalid, err
+		}
+		k, err := arg(1, TStr)
+		if err != nil {
+			return "", TInvalid, err
+		}
+		r := f.tmp()
+		f.emit(fmt.Sprintf("%s = call i64 @lum_map_has(i8* %s, i8* %s)", r, m, k))
+		b := f.tmp()
+		f.emit(fmt.Sprintf("%s = icmp ne i64 %s, 0", b, r))
+		return b, TBool, nil
+	case "map_del":
+		if err := need(2); err != nil {
+			return "", TInvalid, err
+		}
+		m, err := arg(0, TMap)
+		if err != nil {
+			return "", TInvalid, err
+		}
+		k, err := arg(1, TStr)
+		if err != nil {
+			return "", TInvalid, err
+		}
+		r := f.tmp()
+		f.emit(fmt.Sprintf("%s = call i64 @lum_map_del(i8* %s, i8* %s)", r, m, k))
+		return r, TInt, nil
+	case "map_clear":
+		if err := need(1); err != nil {
+			return "", TInvalid, err
+		}
+		m, err := arg(0, TMap)
+		if err != nil {
+			return "", TInvalid, err
+		}
+		f.emit(fmt.Sprintf("call void @lum_map_clear(i8* %s)", m))
+		return "0", TInt, nil
+	case "map_keys":
+		if err := need(1); err != nil {
+			return "", TInvalid, err
+		}
+		m, err := arg(0, TMap)
+		if err != nil {
+			return "", TInvalid, err
+		}
+		r := f.tmp()
+		f.emit(fmt.Sprintf("%s = call i8* @lum_map_keys(i8* %s)", r, m))
+		return r, TSliceStr, nil
+	case "panic":
+		if err := need(1); err != nil {
+			return "", TInvalid, err
+		}
+		msg, err := arg(0, TStr)
+		if err != nil {
+			return "", TInvalid, err
+		}
+		f.emit(fmt.Sprintf("call void @lum_panic(i8* %s)", msg))
+		return "0", TInt, nil
+	case "assert":
+		if err := need(2); err != nil {
+			return "", TInvalid, err
+		}
+		cond, err := arg(0, TBool)
+		if err != nil {
+			return "", TInvalid, err
+		}
+		msg, err := arg(1, TStr)
+		if err != nil {
+			return "", TInvalid, err
+		}
+		okL := f.label()
+		badL := f.label()
+		f.term(fmt.Sprintf("br i1 %s, label %%%s, label %%%s", cond, okL, badL))
+		f.place(badL)
+		f.emit(fmt.Sprintf("call void @lum_panic(i8* %s)", msg))
+		f.term("unreachable")
+		f.place(okL)
+		return "0", TInt, nil
 	}
 	return "", TInvalid, fmt.Errorf("compile error: undefined function '%s'", v.Callee)
 }

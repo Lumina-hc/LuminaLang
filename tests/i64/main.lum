@@ -1,0 +1,22 @@
+use cast::to_i64
+use cast::to_i32
+
+fn main() i32 {
+    let big: i64 = to_i64(100000)
+    let x: i64 = big * big
+    out x
+    out to_i32(x / big)
+    let neg: i64 = -5
+    out neg + 2
+    out x > big
+    out $"x={x}"
+    let t: i64 = 0
+    let i: i32 = 0
+    while i < 5 {
+        t = t + x
+        i = i + 1
+    }
+    out t
+    out t % 7
+    back 0
+}

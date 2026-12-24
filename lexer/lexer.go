@@ -167,6 +167,12 @@ func (l *Lexer) scanToken() error {
 		l.addToken(token.TK_PERCENT, 0)
 	case '"':
 		return l.scanString()
+	case '$':
+		if l.peek() == '"' {
+			l.advance()
+			return l.scanTemplate()
+		}
+		return fmt.Errorf("%d:%d: syntax error, unexpected character '$'", l.line, l.column-1)
 	default:
 		if unicode.IsDigit(ch) {
 			return l.number()
@@ -275,6 +281,52 @@ func (l *Lexer) scanString() error {
 	return nil
 }
 
+func (l *Lexer) scanTemplate() error {
+	var sb strings.Builder
+	depth := 0
+	for !l.atEnd() {
+		ch := l.peek()
+		if ch == '"' && depth == 0 {
+			break
+		}
+		if ch == '\\' && depth == 0 {
+			sb.WriteRune(l.advance())
+			if !l.atEnd() {
+				sb.WriteRune(l.advance())
+			}
+			continue
+		}
+		if ch == '"' && depth > 0 {
+			sb.WriteRune(l.advance())
+			for !l.atEnd() {
+				c := l.advance()
+				sb.WriteRune(c)
+				if c == '\\' && !l.atEnd() {
+					sb.WriteRune(l.advance())
+					continue
+				}
+				if c == '"' {
+					break
+				}
+			}
+			continue
+		}
+		if ch == '{' {
+			depth++
+		} else if ch == '}' && depth > 0 {
+			depth--
+		}
+		sb.WriteRune(l.advance())
+	}
+	if l.atEnd() {
+		return fmt.Errorf("%d:%d: unterminated string literal", l.line, l.column)
+	}
+	l.advance()
+	l.addToken(token.TK_FSTRING, 0)
+	l.tokens[len(l.tokens)-1].Lexeme = sb.String()
+	return nil
+}
+
 var keywords = map[string]token.TokenType{
 	"let":    token.TK_LET,
 	"fn":     token.TK_FN,
@@ -300,6 +352,11 @@ var keywords = map[string]token.TokenType{
 	"or":     token.TK_OR,
 	"not":    token.TK_NOT,
 	"as":     token.TK_AS,
+	"i64":    token.TK_I64,
+	"map":    token.TK_MAP,
+	"extern": token.TK_EXTERN,
+	"link":   token.TK_LINK,
+	"cmd":    token.TK_CMD,
 }
 
 func (l *Lexer) identifier() {

@@ -8,7 +8,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>LuminaLang-Setup</AssemblyName>
     <RootNamespace>LuminaInstaller</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>2.0.0</Version>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <InvariantGlobalization>true</InvariantGlobalization>

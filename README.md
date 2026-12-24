@@ -1,27 +1,38 @@
-# LuminaLang v1.0.0
+# LuminaLang v2.0.0
 
-A small strongly-typed compiled language. LuminaLang source (`.lum`) is
-translated to LLVM IR and compiled to a native executable with `clang` — there
-is no interpreter and no Go runtime in the produced binary. Programs link only
-against a tiny C runtime, so a "hello world" is roughly 100 KB instead of the
-~2.4 MB a Go build would produce.
+A small strongly-typed compiled language for native tools and scripts. LuminaLang
+source (`.lum`) is translated to LLVM IR and compiled to a native executable with
+`clang` — there is no interpreter and no Go runtime in the produced binary.
+Programs link only against a tiny C runtime; a hello world is a few hundred KB on
+Windows and needs nothing installed on the target machine.
 
 ## Features
 
-- Strong static typing with four core types: `i32`, `f64`, `bool`, `string`
-- Dynamically-sized slices (`[]i32`, `[]f64`, `[]bool`, `[]string`) with
-  literals, indexing, `len` and `push`/`append`
+- Strong static typing with the core types `i32`, `i64`, `f64`, `bool`, `string`,
+  `map` (string to string hash map) and dynamically-sized slices (`[]i32`,
+  `[]f64`, `[]bool`, `[]string`) with literals, indexing, `len` and `push`/`append`
 - Block-scoped variables with shadowing
-- Full control flow: `if` / `elif` / `else`, `while`, `for ... in`
+- Full control flow: `if` / `elif` / `else`, `while`, `for ... in` (strings,
+  slices and maps), `halt`, `skip`
 - Arithmetic (integer and floating-point), comparison, logical and bitwise operators
 - Functions with parameters and return values, including recursion
+- String interpolation: `$"hello {name}, n={count + 1}"`
+- Command declarations (`cmd`): a function signature *is* the CLI — typed
+  `--flags`, defaults, positional arguments, auto-generated `--help`,
+  subcommands and exit codes are produced by the compiler
+- C FFI: declare foreign functions with `extern fn` and pull in libraries with
+  `link "user32"` — any C library, Win32 included, is callable from `.lum`
+- `panic` and `assert` for script-style fail-fast errors
 - Modules: the standard library plus user modules in sibling `.lum` files
-- A standard library written in LuminaLang itself (`math`, `bits`, `strings`,
-  `strconv`, `collections`, `encoding`, `json`, `os`, `time`, `file`, `fs`,
-  `random`, `process`, `io`, `win`) on top of a thin `sys` C layer
+- A standard library written in LuminaLang itself (`math`, `bits`, `cast`,
+  `strings`, `strconv`, `collections`, `encoding`, `json`, `os`, `time`, `file`,
+  `fs`, `random`, `process`, `io`, `win`) on top of a thin `sys` C layer
+- Windows automation helpers in `win`: message boxes, clipboard, native
+  open/save dialogs, registry, screen and cursor queries, URL launching
 - A decentralised package manager (`pho`) with a manifest, lockfile and
   precompiled `.lumc` libraries
 - Diagnostics with `line:column` positions
+- `luminalang run file.lum [args...]` for compile-and-run scripting
 - Compiles to a single native executable that depends only on the OS runtime
 
 ## Requirements
@@ -41,10 +52,12 @@ go build -o luminalang.exe .
 
 ```bash
 luminalang <file.lum> [options]
+luminalang run <file.lum> [program args...]
 ```
 
 | Option | Description |
 | ------ | ----------- |
+| `run <file.lum> [args...]` | compile and execute immediately, forwarding args to the program |
 | `-o <path>` | output executable path |
 | `-S`, `--emit-llvm` | write LLVM IR instead of compiling |
 | `-c <module.lum>` | compile a module to a `.lumc` library |
@@ -53,6 +66,12 @@ luminalang <file.lum> [options]
 | `-O <level>` | clang optimisation level `0`–`3` (default `2`) |
 | `--version` | print the version |
 | `-h`, `--help` | print help |
+
+```bash
+luminalang run examples/tools/notes.lum set --key lang --value LuminaLang
+luminalang run examples/tools/notes.lum get --key lang
+luminalang run examples/tools/notes.lum --help
+```
 
 ```bash
 luminalang examples/test_bool_literals.lum
@@ -67,7 +86,9 @@ luminalang -S examples/test_bool_literals.lum   # emit .ll IR
 ## Syntax overview
 
 Every program is a set of functions. Execution starts at `main`, which
-returns an `i32` exit code via `back`.
+returns an `i32` exit code via `back`. A program may instead declare top-level
+commands with `cmd`, in which case the compiler generates `main` and the
+command-line parsing (see "Commands (`cmd`)").
 
 ```lum
 fn main() i32 {
@@ -91,18 +112,85 @@ fn main() i32 {
 
 ### Variables and types
 
-`let name: type = value`. The types are `i32`, `f64`, `bool`, and `string`, plus
-slices `[]i32`, `[]f64`, `[]bool`, and `[]string`.
+`let name: type = value`. The types are `i32`, `i64`, `f64`, `bool`, `string`,
+`map`, plus slices `[]i32`, `[]f64`, `[]bool`, and `[]string`.
 Declarations are block-scoped: a name may be redeclared in a nested block
 (shadowing), but not twice in the same block.
 
+`i32` is the everyday integer. `i64` is a wider integer, useful for timestamps,
+file offsets and Win32 handles; `i32` values widen to `i64` automatically, and
+`cast::to_i64` / `cast::to_i32` convert explicitly.
+
 ```lum
+use cast::to_i32
+
 fn main() i32 {
     let count: i32 = 10
+    let big: i64 = 9000000000
     let ratio: f64 = 3.5
     let is_ready: bool = true
     let name: string = "Lumina"
+    let cfg: map = map_new()
     count = count + 1
+    big = big + count
+    out to_i32(big)
+    back 0
+}
+```
+
+### String interpolation
+
+A `$"..."` string embeds expressions in `{...}`. Any `i32`, `i64`, `f64`,
+`bool` or `string` value can be interpolated. Literal braces are written `{{`
+and `}}`.
+
+```lum
+fn main() i32 {
+    let name: string = "Lumina"
+    let n: i32 = 42
+    out $"hello {name}, n={n}, next={n + 1}"
+    out $"{{braces}} are literal"
+    back 0
+}
+```
+
+### Maps
+
+`map` is a hash map from `string` to `string`, created with `map_new()`. Index
+syntax reads and writes entries; a missing key reads as `""`.
+
+- `m["k"]`, `m["k"] = "v"` — index read and write (same as `map_get`, `map_set`)
+- `map_has(m, "k")`, `map_del(m, "k")`, `map_clear(m)`
+- `map_keys(m)` returns a `[]string`, `len(m)` returns the entry count
+- `for k in m` iterates the keys
+
+```lum
+fn main() i32 {
+    let m: map = map_new()
+    m["host"] = "localhost"
+    m["port"] = "8080"
+    out len(m)
+    out m["host"]
+    out map_has(m, "port")
+    for k in m {
+        out $"{k}={m[k]}"
+    }
+    back 0
+}
+```
+
+### panic and assert
+
+`panic("message")` prints `runtime error: message` to stderr and exits with
+status 1. `assert(cond, "message")` panics when the condition is false.
+
+```lum
+fn main() i32 {
+    let n: i32 = 3
+    assert(n > 0, "n must be positive")
+    if n > 10 {
+        panic("n is too large")
+    }
     back 0
 }
 ```
@@ -165,8 +253,20 @@ fn main() i32 {
 }
 ```
 
-`for ... in` iterates over a string (by Unicode code point), binding each
-character in turn.
+`for ... in` iterates over a string (by Unicode code point, binding each
+character), a slice (by element) or a map (by key).
+
+```lum
+fn main() i32 {
+    let nums: []i32 = [4, 5, 6]
+    let total: i32 = 0
+    for n in nums {
+        total = total + n
+    }
+    out total
+    back 0
+}
+```
 
 ### Control keywords
 
@@ -328,6 +428,92 @@ When no `.lumc` or `.lum` is found, the compiler can load a module from its
 `.lumi` alone: calls type-check against the declared signatures and expect an
 external implementation at link time.
 
+### Calling C and Win32 (`extern fn`)
+
+Foreign functions are declared at the top level with `extern fn`; they have no
+body and are resolved at link time using the C ABI. `link "name"` passes
+`-lname` to clang. The ABI mapping is: `i32` → C `int` (32-bit), `i64` → C
+`int64_t`/`long long`, `f64` → `double`, `bool` → C `int`, `string` → `const
+char *` (UTF-8), `map` and slices → opaque pointers.
+
+```lum
+link "user32"
+
+extern fn MessageBoxA(hwnd: i32, text: string, caption: string, flags: i32) i32
+extern fn GetSystemMetrics(index: i32) i32
+extern fn GetTickCount() i32
+
+fn main() i32 {
+    let t: i32 = GetTickCount()
+    out $"up {t / 1000}s, screen {GetSystemMetrics(0)}x{GetSystemMetrics(1)}"
+    let r: i32 = MessageBoxA(0, "hello from C", "LuminaLang", 0)
+    out r
+    back 0
+}
+```
+
+C libraries linked by default on Windows: `user32`, `shell32`, `advapi32`,
+`comdlg32`. On other platforms `-lm` is linked; use `link "m"`, `link
+"pthread"` and so on for more. Functions from the C standard library (`strlen`,
+`abs`, `llabs`, `memcmp`, ...) need no `link` line. The compiler itself is
+written in Go and the standard library C sources are linked into every program,
+so keep foreign names distinct from `lum_`-prefixed runtime symbols.
+
+### Commands (`cmd`)
+
+A top-level `cmd` declaration turns a function into a complete command-line
+tool. The compiler parses `argv`, validates every value, prints help and calls
+the body — no argument-parsing boilerplate.
+
+```lum
+cmd greet "Say hello" (who: string, times: i32 = 1, loud: bool = false, rest: []string) i32 {
+    let i: i32 = 0
+    while i < times {
+        if loud {
+            out $"HELLO {who}"
+        } else {
+            out $"hello {who}"
+        }
+        i = i + 1
+    }
+    back 0
+}
+```
+
+The syntax is `cmd name "description" (params) i32 { body }`. The description
+string is optional. Parameters map onto the command line as follows:
+
+| Parameter | Command line | Notes |
+| --------- | ------------ | ----- |
+| `name: string` | `--name <value>` | required unless a default is given |
+| `name: i32` / `i64` / `f64` | `--name <number>` | validated and converted; bad values exit `2` |
+| `name: bool` | `--name` (or `--name=false`) | a switch, default `false` |
+| `= default` | optional | default must be a literal (`1`, `-2.5`, `"x"`, `true`) |
+| last param of slice type (`[]string`, `[]i32`, ...) | positional arguments | at most one, must be last, elements converted |
+
+Both `--flag value` and `--flag=value` are accepted; `--` ends option parsing
+(so `-7` after it is a positional value); `-h` / `--help` prints the generated
+usage. `back` sets the process exit code, and parse errors print a message to
+stderr and exit with code `2`.
+
+A file with a single `cmd` behaves as one command. A file with several `cmd`
+declarations is a subcommand tool: the first argument selects the command
+(`notes add --key k --value v`), bare invocation and `--help` list all
+commands, and `tool <cmd> --help` shows that command's options and
+description. `cmd` cannot be combined with `fn main` and is only allowed in
+the main file, not in imported modules. Typical output:
+
+```
+usage: notes.exe add [options]
+
+Add a note
+
+options:
+  --key <string>    required
+  --value <string>  default: ""
+  -h, --help        show this help
+```
+
 ### Comments
 
 ```lum
@@ -355,6 +541,7 @@ use math::sqrt
 | ------ | --------- |
 | `math` | `abs`, `max`, `min`, `pow`, `sqrt`, `gcd`, `lcm`, `mod`, `clamp`, `sign`, `absdiff`, and f64: `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `sqrt_f`, `pow_f`, `fabs`, `ln`, `log10`, `log2`, `exp`, `floor`, `ceil`, `round`, `trunc`, `fmod`, `hypot`, `pi`, `e`, `tau` |
 | `bits` | `bit`, `setbit`, `clrbit`, `toggle`, `popcount`, `parity` |
+| `cast` | `to_i64`, `to_i32` |
 | `strings` | `len`, `len_bytes`, `char_at`, `upper`, `lower`, `trim`, `trim_left`, `trim_right`, `index`, `contains`, `startswith`, `endswith`, `repeat`, `substr`, `replace`, `reverse`, `count`, `split`, `split_lines`, `pad_left`, `pad_right` |
 | `strconv` | `itoa`, `atoi`, `atof`, `ftoa`, `fstr`, `hex`, `bin`, `from_base`, `parse_hex`, `boolstr` |
 | `collections` | `zeros`, `filled`, `sum`, `product`, `min`, `max`, `index_of`, `contains`, `count`, `reverse`, `sort`, `unique`, `range`, `sum_f`, `min_f`, `max_f`, `avg_f`, `index_of_s`, `contains_s`, `reverse_s`, `sort_s`, `join` |
@@ -367,7 +554,16 @@ use math::sqrt
 | `fs` | `is_dir`, `is_file`, `mkdir`, `rmdir`, `list`, `join`, `abs` |
 | `random` | `seed`, `int`, `float` |
 | `process` | `system`, `exit`, `args_count`, `arg`, `getenv`, `args`, `exec`, `which` |
-| `win` | `msgbox`, `beep`, `tick_ms`, `console_title`, `last_error`, `sleep_ms` |
+| `win` | `msgbox`, `beep`, `tick_ms`, `console_title`, `last_error`, `sleep_ms`, `clip_get`, `clip_set`, `open_file`, `save_file`, `reg_read`, `reg_write`, `screen_width`, `screen_height`, `cursor_x`, `cursor_y`, `open_url` |
+
+Language-level builtins (no import needed): `len`, `push`, `append`,
+`map_new`, `map_get`, `map_set`, `map_has`, `map_del`, `map_keys`,
+`map_clear`, `panic`, `assert`.
+
+The `win` helpers take a root for registry calls: `0` is `HKEY_CURRENT_USER`,
+`1` `HKEY_LOCAL_MACHINE`, `2` `HKEY_CLASSES_ROOT`, `3` `HKEY_USERS`. Dialog
+filters are a semicolon list such as `"*.txt;*.md"`. Non-Windows builds compile
+the same code; the `win` calls return zero values there.
 
 Note: the bitwise helpers `and` / `or` / `xor` / `not` / `shl` / `shr` are now
 language operators (`&` `|` `^` `~` `<<` `>>`) rather than functions, and
@@ -375,18 +571,34 @@ language operators (`&` `|` `^` `~` `<<` `>>`) rather than functions, and
 
 ## Packages (photon)
 
-`photon` is the package manager. It is decentralised: a package is just a git
-repository (usually on GitHub), and there is no central registry. The command is
-`pho`.
+`photon` is the package manager. A package is just a git repository (usually on
+GitHub), and `pho` can look packages up by name in a static registry that costs
+nothing to host: `Lumina-hc/photon-index`, served from GitHub Pages, jsDelivr
+and raw.githubusercontent.com. The command is `pho`.
 
 ```bash
 pho init myapp                     # create lumina.toml and src/main.lum
-pho add github:user/geometry@v0.1.0  # add a dependency and install it
+pho search json                    # search the registry by name, tag or description
+pho add github:user/geometry@v0.1.0  # add a dependency by spec and install it
+pho add geometry                   # or add the registered version by name
 pho install                        # resolve and install everything
 pho build                          # compile src/main.lum with luminalang
 pho list                           # show declared dependencies
 pho remove geometry                # drop a dependency
+pho update                         # refresh the cached registry index
+pho publish                        # generate packages/<name>.json for the registry
 ```
+
+The registry is an ordinary GitHub repository of JSON files (`index.json` plus
+`packages/<name>.json`), so there is no server, database or bill. `pho` tries
+jsDelivr, then raw.githubusercontent.com, then GitHub Pages, and caches the last
+good index in `~/.photon/index.json`, so searches and `pho add <name>` work
+offline. Set `PHOTON_INDEX` to override the mirror list (comma separated, local
+file paths allowed) and `PHOTON_HOME` to move the cache. To publish a package,
+tag a release, run `pho publish` and open a pull request against `photon-index`
+(`pho publish --pr` with `GITHUB_TOKEN` does it for you), or tag your repository
+with the `luminalang-package` topic and let its daily workflow pick it up. The
+scaffold for that repository lives in [registry/](registry/README.md).
 
 A dependency spec is one of `github:owner/repo[@ref]`, `owner/repo[@ref]`
 (assumed GitHub), `https://host/owner/repo[@ref]`, `git@host:owner/repo[@ref]`,
@@ -444,7 +656,8 @@ geometry::area` finds the installed package. (The same search path can be set by
 hand with `LUMINA_PATH` or `luminalang -I <dir>`.)
 
 If you want to **publish** a package of your own, see the developer guide:
-[PACKAGES.md](PACKAGES.md).
+[PACKAGES.md](PACKAGES.md) and the registry repository scaffold in
+[registry/](registry/README.md).
 
 ## Diagnostics
 
@@ -506,6 +719,7 @@ LuminaLang/
 │                        process, win, math, encoding, json)
 ├── tests/               Golden tests and expected outputs
 ├── examples/            Example programs and regression tests
+│   └── tools/           Real small tools (batch_rename, notes, pick_file, msgbox_ffi)
 ├── LICENSE              Apache License 2.0
 └── README.md
 ```
@@ -523,9 +737,20 @@ takes precedence — handy while developing the library itself.
 ## Examples
 
 The `examples/` directory contains runnable programs and regression tests.
+`examples/tools/` collects small real-world tools built with the v2 features:
+
+- `batch_rename.lum` — rename every matching file in a folder to `prefix_001.ext`
+- `notes.lum` — a `key=value` notes store built from four `cmd` subcommands
+  (`set`, `get`, `del`, `list`) with typed flags and auto-generated help
+- `pick_file.lum` — native open/save dialog, file IO and clipboard
+- `msgbox_ffi.lum` — raw `extern fn` calls into Win32 `user32`
+
 Compile and run any of them, for example:
 
 ```bash
+luminalang run examples/tools/notes.lum set --key lang --value LuminaLang
+luminalang run examples/tools/notes.lum get --key lang
+luminalang run examples/tools/notes.lum --help
 luminalang examples/test_bool_literals.lum
 ./test_bool_literals.exe
 ```

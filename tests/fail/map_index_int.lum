@@ -1,0 +1,5 @@
+fn main() i32 {
+    let m: map = map_new()
+    out m[1]
+    back 0
+}

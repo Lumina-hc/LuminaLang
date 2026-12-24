@@ -23,6 +23,7 @@ type Manifest struct {
 	Description string
 	License     string
 	Authors     []string
+	Tags        []string
 
 	Modules []string // modules the package exports ([lib] modules)
 
@@ -97,12 +98,16 @@ func ParseManifest(data string) (*Manifest, error) {
 		val = strings.TrimSpace(val)
 		switch section {
 		case "package":
-			if key == "authors" {
+			if key == "authors" || key == "tags" || key == "keywords" {
 				list, err := parseStringList(val)
 				if err != nil {
 					return nil, fmt.Errorf("lumina.toml:%d: %v", i+1, err)
 				}
-				m.Authors = list
+				if key == "authors" {
+					m.Authors = list
+				} else {
+					m.Tags = append(m.Tags, list...)
+				}
 				break
 			}
 			s, err := parseString(val)
@@ -156,6 +161,9 @@ func (m *Manifest) Encode() string {
 	}
 	if len(m.Authors) > 0 {
 		fmt.Fprintf(&b, "authors = [%s]\n", quoteList(m.Authors))
+	}
+	if len(m.Tags) > 0 {
+		fmt.Fprintf(&b, "tags = [%s]\n", quoteList(m.Tags))
 	}
 
 	if len(m.Modules) > 0 {
