@@ -591,14 +591,16 @@ pho publish                        # generate packages/<name>.json for the regis
 
 The registry is an ordinary GitHub repository of JSON files (`index.json` plus
 `packages/<name>.json`), so there is no server, database or bill. `pho` tries
-jsDelivr, then raw.githubusercontent.com, then GitHub Pages, and caches the last
+GitHub Pages, then jsDelivr, then raw.githubusercontent.com, and caches the last
 good index in `~/.photon/index.json`, so searches and `pho add <name>` work
 offline. Set `PHOTON_INDEX` to override the mirror list (comma separated, local
 file paths allowed) and `PHOTON_HOME` to move the cache. To publish a package,
 tag a release, run `pho publish` and open a pull request against `photon-index`
 (`pho publish --pr` with `GITHUB_TOKEN` does it for you), or tag your repository
 with the `luminalang-package` topic and let its daily workflow pick it up. The
-scaffold for that repository lives in [registry/](registry/README.md).
+client side of all this lives in `photon/registry.go`; the registry repository
+itself is [Lumina-hc/photon-index](https://github.com/Lumina-hc/photon-index)
+with a staging copy in [registry/](registry/README.md).
 
 A dependency spec is one of `github:owner/repo[@ref]`, `owner/repo[@ref]`
 (assumed GitHub), `https://host/owner/repo[@ref]`, `git@host:owner/repo[@ref]`,

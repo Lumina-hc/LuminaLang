@@ -252,11 +252,12 @@ get different code.
 `pho` can also find packages by name through a static registry,
 `Lumina-hc/photon-index`. Nothing has to be hosted or paid for: the registry is
 just a public GitHub repository whose JSON files are mirrored for free by
-jsDelivr, raw.githubusercontent.com and GitHub Pages. `pho` tries the mirrors in
-that order, falls back to the next one on failure, and keeps the last good copy
-in `~/.photon/index.json` (or `$PHOTON_HOME/index.json`) so `search` and
-`add <name>` keep working offline. Set `PHOTON_INDEX` to a comma-separated URL
-list (or a local file path) to override the mirrors.
+GitHub Pages, jsDelivr and raw.githubusercontent.com. `pho` tries GitHub Pages
+first (it rebuilds on every push), then jsDelivr, then
+raw.githubusercontent.com, falls back to the next mirror on failure, and keeps
+the last good copy in `~/.photon/index.json` (or `$PHOTON_HOME/index.json`) so
+`search` and `add <name>` keep working offline. Set `PHOTON_INDEX` to a
+comma-separated URL list (or a local file path) to override the mirrors.
 
 ```bash
 pho search json        # search names, tags and descriptions
@@ -635,7 +636,7 @@ luminalang -c src/mylib.lum -o src/mylib.lumc
 
 ### photon-index 注册表
 
-`pho` 还可以按包名在静态注册表 `Lumina-hc/photon-index` 里查找包。不需要买服务器或任何付费托管：注册表就是一个公开的 GitHub 仓库，里面的 JSON 文件由 jsDelivr、raw.githubusercontent.com 和 GitHub Pages 免费分发。`pho` 按这个顺序依次尝试镜像，失败就切下一个，并把最后一次成功的索引缓存在 `~/.photon/index.json`（或 `$PHOTON_HOME/index.json`），所以断网时 `search` 和 `add <name>` 仍可用。设置 `PHOTON_INDEX` 为逗号分隔的 URL 列表（或本地文件路径）可以覆盖镜像。
+`pho` 还可以按包名在静态注册表 `Lumina-hc/photon-index` 里查找包。不需要买服务器或任何付费托管：注册表就是一个公开的 GitHub 仓库，里面的 JSON 文件由 GitHub Pages、jsDelivr 和 raw.githubusercontent.com 免费分发。`pho` 先试 GitHub Pages（每次推送都会重建），再试 jsDelivr，最后试 raw.githubusercontent.com，失败就切下一个，并把最后一次成功的索引缓存在 `~/.photon/index.json`（或 `$PHOTON_HOME/index.json`），所以断网时 `search` 和 `add <name>` 仍可用。设置 `PHOTON_INDEX` 为逗号分隔的 URL 列表（或本地文件路径）可以覆盖镜像。
 
 ```bash
 pho search json        # 搜索包名、标签和描述

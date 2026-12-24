@@ -21,9 +21,9 @@ const (
 )
 
 var DefaultIndexURLs = []string{
+	"https://" + strings.ToLower(RegistryOwner) + ".github.io/" + RegistryRepo + "/index.json",
 	"https://cdn.jsdelivr.net/gh/" + RegistryOwner + "/" + RegistryRepo + "@" + RegistryRef + "/index.json",
 	"https://raw.githubusercontent.com/" + RegistryOwner + "/" + RegistryRepo + "/" + RegistryRef + "/index.json",
-	"https://" + strings.ToLower(RegistryOwner) + ".github.io/" + RegistryRepo + "/index.json",
 }
 
 type RegistryEntry struct {

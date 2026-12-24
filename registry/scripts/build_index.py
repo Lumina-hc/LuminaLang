@@ -89,21 +89,23 @@ def main():
         fail("%d error(s), aborting" % bad)
         sys.exit(1)
     entries.sort(key=lambda e: e["name"])
+    old_obj = {}
+    if os.path.exists(INDEX):
+        try:
+            with open(INDEX, "r", encoding="utf-8") as f:
+                old_obj = json.load(f)
+        except Exception:
+            old_obj = {}
+    stamp = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    if isinstance(old_obj, dict) and old_obj.get("packages") == entries and old_obj.get("updated_at"):
+        stamp = old_obj["updated_at"]
     index = {
-        "updated_at": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "updated_at": stamp,
         "packages": entries,
     }
     text = json.dumps(index, indent=2, ensure_ascii=False) + "\n"
     if check:
-        old = ""
-        if os.path.exists(INDEX):
-            with open(INDEX, "r", encoding="utf-8") as f:
-                old = f.read()
-        try:
-            old_obj = json.loads(old)
-        except Exception:
-            old_obj = {}
-        if old_obj.get("packages") != entries:
+        if not isinstance(old_obj, dict) or old_obj.get("packages") != entries:
             fail("index.json is out of date with packages/ (run python scripts/build_index.py)")
             sys.exit(1)
         print("build_index: ok (%d package(s))" % len(entries))
