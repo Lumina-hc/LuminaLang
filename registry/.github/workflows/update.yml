@@ -3,6 +3,11 @@ name: update-index
 on:
   schedule:
     - cron: "17 3 * * *"
+  push:
+    branches: [main]
+    paths:
+      - "packages/**"
+      - "scripts/build_index.py"
   workflow_dispatch:
 
 permissions:
@@ -21,6 +26,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Scan GitHub for luminalang-package repos
+        if: github.event_name != 'push'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python scripts/scan.py
