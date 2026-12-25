@@ -50,6 +50,8 @@ func main() {
 		err = cmdSearch(rest)
 	case "update":
 		err = cmdUpdate(rest)
+	case "upgrade":
+		err = cmdUpgrade(rest)
 	case "publish":
 		err = cmdPublish(rest)
 	case "build":
@@ -78,6 +80,7 @@ Commands:
   list               list declared dependencies
   search [query]     search the photon-index registry
   update             refresh the cached package index
+  upgrade [name..]   move dependencies to the newest version in the index
   publish [--pr]     generate packages/<name>.json for the index (optionally open a PR)
   build [-- args]    compile src/main.lum with luminalang
 
@@ -416,6 +419,83 @@ func cmdUpdate(_ []string) error {
 	}
 	fmt.Printf("index updated: %d package(s) from %s\n", len(idx.Packages), src)
 	return nil
+}
+
+func matchIndexEntry(idx *photon.RegistryIndex, dep photon.Dep) (photon.RegistryEntry, bool) {
+	if e, err := photon.ResolveIndexPackage(idx, dep.Name); err == nil {
+		return e, true
+	}
+	src, err := photon.ParseSpec(dep.Spec)
+	if err != nil || src.IsLocal() || src.Owner == "" || src.Repo == "" {
+		return photon.RegistryEntry{}, false
+	}
+	want := strings.ToLower(src.Owner + "/" + src.Repo)
+	for _, e := range idx.Packages {
+		r := strings.TrimPrefix(strings.ToLower(e.Repo), "github:")
+		if r == want {
+			return e, true
+		}
+	}
+	return photon.RegistryEntry{}, false
+}
+
+func cmdUpgrade(args []string) error {
+	projDir, err := findProject()
+	if err != nil {
+		return err
+	}
+	m, err := loadManifest(projDir)
+	if err != nil {
+		return err
+	}
+	if len(m.Deps) == 0 {
+		fmt.Println("no dependencies")
+		return nil
+	}
+	idx, _, err := loadRegistry(true)
+	if err != nil {
+		return err
+	}
+	want := map[string]bool{}
+	for _, a := range args {
+		want[strings.ToLower(a)] = true
+	}
+	changed := 0
+	matched := map[string]bool{}
+	for i := range m.Deps {
+		d := m.Deps[i]
+		if len(want) > 0 && !want[strings.ToLower(d.Name)] {
+			continue
+		}
+		entry, ok := matchIndexEntry(idx, d)
+		if !ok {
+			if len(want) > 0 {
+				return die("package %q is not in the index", d.Name)
+			}
+			continue
+		}
+		matched[strings.ToLower(d.Name)] = true
+		newSpec := entry.Spec()
+		if newSpec == d.Spec {
+			continue
+		}
+		fmt.Printf("upgrade %s: %s -> %s\n", d.Name, d.Spec, newSpec)
+		m.Deps[i].Spec = newSpec
+		changed++
+	}
+	for name := range want {
+		if !matched[name] {
+			return die("dependency %q not found in lumina.toml", name)
+		}
+	}
+	if changed == 0 {
+		fmt.Println("already up to date")
+		return nil
+	}
+	if err := saveManifest(projDir, m); err != nil {
+		return err
+	}
+	return runInstall(projDir, m)
 }
 
 func cmdPublish(args []string) error {

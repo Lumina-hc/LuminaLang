@@ -359,6 +359,51 @@ func ghRequest(method, url, token string, body any) (int, []byte, error) {
 	return resp.StatusCode, data, nil
 }
 
+func MergeEntry(old, cur RegistryEntry) RegistryEntry {
+	out := cur
+	if out.Description == "" {
+		out.Description = old.Description
+	}
+	if len(out.Tags) == 0 {
+		out.Tags = old.Tags
+	}
+	if out.License == "" {
+		out.License = old.License
+	}
+	if len(out.Authors) == 0 {
+		out.Authors = old.Authors
+	}
+	return out
+}
+
+func fetchRegistryEntry(api, path, ref, token string) (RegistryEntry, bool) {
+	status, data, err := ghRequest("GET", api+"/contents/"+path+"?ref="+ref, token, nil)
+	if err != nil || status != 200 {
+		return RegistryEntry{}, false
+	}
+	var file struct {
+		Content  string `json:"content"`
+		Encoding string `json:"encoding"`
+	}
+	if json.Unmarshal(data, &file) != nil || file.Content == "" {
+		return RegistryEntry{}, false
+	}
+	raw := []byte(file.Content)
+	if file.Encoding == "base64" {
+		clean := strings.NewReplacer("\n", "", "\r", "", " ", "").Replace(file.Content)
+		dec, err := base64.StdEncoding.DecodeString(clean)
+		if err != nil {
+			return RegistryEntry{}, false
+		}
+		raw = dec
+	}
+	var e RegistryEntry
+	if json.Unmarshal(raw, &e) != nil || e.Name == "" {
+		return RegistryEntry{}, false
+	}
+	return e, true
+}
+
 func OpenPublishPR(entry RegistryEntry, owner, repo, token string) (string, error) {
 	if strings.TrimSpace(token) == "" {
 		return "", fmt.Errorf("GITHUB_TOKEN is required to open a pull request")
@@ -371,6 +416,9 @@ func OpenPublishPR(entry RegistryEntry, owner, repo, token string) (string, erro
 	}
 	branch := "pkg/" + slug
 	path := "packages/" + entry.Name + ".json"
+	if old, ok := fetchRegistryEntry(api, path, RegistryRef, token); ok {
+		entry = MergeEntry(old, entry)
+	}
 
 	status, data, err := ghRequest("GET", api+"/git/ref/heads/"+RegistryRef, token, nil)
 	if err != nil {

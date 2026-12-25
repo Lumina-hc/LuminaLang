@@ -1,6 +1,8 @@
 package photon
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -163,6 +165,77 @@ func TestIndexURLsEnv(t *testing.T) {
 	t.Setenv("PHOTON_INDEX", "")
 	if got := IndexURLs(); len(got) != len(DefaultIndexURLs) {
 		t.Fatalf("default urls = %v", got)
+	}
+}
+
+func TestMergeEntry(t *testing.T) {
+	old := RegistryEntry{Name: "foo", Repo: "github:o/foo", Ref: "v0.1.0", Version: "0.1.0", Description: "old desc", Tags: []string{"a", "b"}, License: "MIT", Authors: []string{"me"}}
+	cur := RegistryEntry{Name: "foo", Repo: "github:o/foo", Ref: "v0.2.0", Version: "0.2.0"}
+	got := MergeEntry(old, cur)
+	if got.Description != "old desc" || len(got.Tags) != 2 || got.License != "MIT" || len(got.Authors) != 1 {
+		t.Fatalf("merge lost fields: %+v", got)
+	}
+	if got.Ref != "v0.2.0" || got.Version != "0.2.0" {
+		t.Fatalf("merge should keep new version: %+v", got)
+	}
+	cur2 := cur
+	cur2.Description = "new desc"
+	cur2.Tags = []string{"c"}
+	got2 := MergeEntry(old, cur2)
+	if got2.Description != "new desc" || len(got2.Tags) != 1 || got2.Tags[0] != "c" {
+		t.Fatalf("merge should keep new metadata: %+v", got2)
+	}
+}
+
+func TestOpenPublishPRMergesExisting(t *testing.T) {
+	oldEntry := RegistryEntry{Name: "foo", Repo: "github:o/foo", Ref: "v0.1.0", Version: "0.1.0", Description: "old desc", Tags: []string{"keep", "me"}, License: "MIT"}
+	oldJSON, _ := json.Marshal(oldEntry)
+	var putBody map[string]any
+	var gotPath, gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotQuery = r.URL.Path, r.URL.RawQuery
+		switch {
+		case r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/git/ref/heads/main"):
+			_, _ = w.Write([]byte(`{"object":{"sha":"abc123"}}`))
+		case r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/contents/packages/foo.json") && strings.Contains(r.URL.RawQuery, "ref=main"):
+			_ = json.NewEncoder(w).Encode(map[string]string{"content": base64.StdEncoding.EncodeToString(oldJSON), "encoding": "base64"})
+		case r.Method == "GET" && strings.HasSuffix(r.URL.Path, "/contents/packages/foo.json"):
+			http.NotFound(w, r)
+		case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/git/refs"):
+			w.WriteHeader(201)
+			_, _ = w.Write([]byte(`{}`))
+		case r.Method == "PUT" && strings.HasSuffix(r.URL.Path, "/contents/packages/foo.json"):
+			_ = json.NewDecoder(r.Body).Decode(&putBody)
+			w.WriteHeader(201)
+			_, _ = w.Write([]byte(`{}`))
+		case r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/pulls"):
+			w.WriteHeader(201)
+			_, _ = w.Write([]byte(`{"html_url":"https://github.com/o/r/pull/7"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("PHOTON_GITHUB_API", srv.URL)
+	cur := RegistryEntry{Name: "foo", Repo: "github:o/foo", Ref: "v0.2.0", Version: "0.2.0"}
+	url, err := OpenPublishPR(cur, "o", "r", "tok")
+	if err != nil || url != "https://github.com/o/r/pull/7" {
+		t.Fatalf("OpenPublishPR: %q %v", url, err)
+	}
+	if putBody == nil {
+		t.Fatalf("PUT was not called (last %s?%s)", gotPath, gotQuery)
+	}
+	content, _ := putBody["content"].(string)
+	raw, err := base64.StdEncoding.DecodeString(content)
+	if err != nil {
+		t.Fatalf("content not base64: %v", err)
+	}
+	var merged RegistryEntry
+	if err := json.Unmarshal(raw, &merged); err != nil {
+		t.Fatalf("content not json: %v", err)
+	}
+	if merged.Ref != "v0.2.0" || merged.Description != "old desc" || len(merged.Tags) != 2 || merged.License != "MIT" {
+		t.Fatalf("merged entry = %+v", merged)
 	}
 }
 

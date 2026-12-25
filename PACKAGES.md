@@ -263,6 +263,7 @@ comma-separated URL list (or a local file path) to override the mirrors.
 pho search json        # search names, tags and descriptions
 pho update             # refresh the cached index now (search/update/add refresh lazily)
 pho add geometry       # install packages/geometry.json by name
+pho upgrade            # move every indexed dependency to its newest registered ref
 pho publish            # write .photon-publish/packages/<name>.json
 pho publish --pr       # open a pull request in photon-index (needs GITHUB_TOKEN)
 ```
@@ -288,13 +289,21 @@ An entry records `name`, `repo` (`github:owner/repo`), `ref` (the tag), `version
 to when the entry was written. The commit field is informational; `pho` still
 resolves `ref` to a commit itself and pins it in `photon.lock`.
 
+`pho upgrade` refreshes the index and rewrites any dependency whose spec differs
+from the newest entry with the same name (or the same repository) in the index,
+then reinstalls; pass package names to limit it. It only moves to the `ref` the
+registry currently lists — publish a new tag and refresh the registry entry
+first.
+
 `pho publish` builds the entry from your `lumina.toml` and git metadata: it reads
 `origin` to derive `owner/repo`, takes `version` from the manifest, requires the
 matching tag (`v<version>`) to exist locally, and records its commit. Run it in
 the package repository, then copy `.photon-publish/packages/<name>.json` into
 `packages/` in a pull request, or let `--pr` create the branch
 (`pkg/<name>-<version>`), commit the file and open the pull request with the
-GitHub API.
+GitHub API. When `--pr` updates an entry that is already registered, fields the
+local manifest does not set (such as `tags`) are carried over from the existing
+entry instead of being dropped.
 
 Auto-discovery: tag your repository with the `luminalang-package` topic and the
 daily workflow finds it, reads `lumina.toml` from the default branch and records
@@ -642,6 +651,7 @@ luminalang -c src/mylib.lum -o src/mylib.lumc
 pho search json        # 搜索包名、标签和描述
 pho update             # 立即刷新缓存的索引（search/update/add 平时会按需刷新）
 pho add geometry       # 按名字安装 packages/geometry.json
+pho upgrade            # 把所有依赖升到注册表里最新的 ref 并重新安装
 pho publish            # 生成 .photon-publish/packages/<name>.json
 pho publish --pr       # 在 photon-index 里自动开 PR（需要 GITHUB_TOKEN）
 ```
@@ -664,7 +674,9 @@ photon-index/
 
 条目记录 `name`、`repo`（`github:owner/repo`）、`ref`（标签）、`version`、`description`、`tags`、`license`、`authors`，以及写入条目时标签指向的 `commit` SHA。`commit` 仅供展示；`pho` 安装时仍会自己把 `ref` 解析成 commit 并钉进 `photon.lock`。
 
-`pho publish` 会从 `lumina.toml` 和 git 元数据生成条目：读 `origin` 推导 `owner/repo`，版本取清单里的 `version`，要求本地已存在匹配的标签（`v<version>`），并记录它的 commit。在包仓库根目录运行后，把 `.photon-publish/packages/<name>.json` 拷进 `photon-index` 的 `packages/` 并提 PR；或者设置 `GITHUB_TOKEN` 后运行 `pho publish --pr`，由 GitHub API 自动建分支（`pkg/<name>-<version>`）、提交文件并开 PR。
+`pho upgrade` 会刷新索引，把 spec 与索引中同名（或同仓库）最新条目不一致的依赖改写为新 spec 并重新安装；可以只传包名来限定范围。它只会升级到注册表当前列出的 `ref`——先发布新标签并刷新注册表条目。
+
+`pho publish` 会从 `lumina.toml` 和 git 元数据生成条目：读 `origin` 推导 `owner/repo`，版本取清单里的 `version`，要求本地已存在匹配的标签（`v<version>`），并记录它的 commit。在包仓库根目录运行后，把 `.photon-publish/packages/<name>.json` 拷进 `photon-index` 的 `packages/` 并提 PR；或者设置 `GITHUB_TOKEN` 后运行 `pho publish --pr`，由 GitHub API 自动建分支（`pkg/<name>-<version>`）、提交文件并开 PR。`--pr` 更新已注册条目时，本地清单没有设置的字段（例如 `tags`）会从现有条目继承，不会被清掉。
 
 自动发现：给仓库打上 `luminalang-package` topic，每日工作流就会找到它，从默认分支读取 `lumina.toml` 并记录最新标签。标了 `"pinned": true` 的条目不会被扫描器覆盖。通过 PR 手动添加条目也始终可用，不依赖扫描器。
 

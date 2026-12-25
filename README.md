@@ -586,8 +586,11 @@ pho build                          # compile src/main.lum with luminalang
 pho list                           # show declared dependencies
 pho remove geometry                # drop a dependency
 pho update                         # refresh the cached registry index
+pho upgrade [name...]              # move dependencies to the newest version in the index
 pho publish                        # generate packages/<name>.json for the registry
 ```
+
+Browse the live registry at <https://lumina-hc.github.io/photon-index/>.
 
 The registry is an ordinary GitHub repository of JSON files (`index.json` plus
 `packages/<name>.json`), so there is no server, database or bill. `pho` tries
