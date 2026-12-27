@@ -591,10 +591,11 @@ pho publish                        # generate packages/<name>.json for the regis
 ```
 
 Browse the live registry at <https://lumina-hc.github.io/photon-index/>.
-Registered packages: `path` (normalize/join/split paths), `semver` (version
-compare and ranges), `template` ({key} templates), `dotenv` (.env files), `url`
-(percent-encoding and query strings), `uuid` (v4 UUIDs and short ids), plus the
-`sample_package` test package. Install any of them by name, e.g. `pho add path`.
+Registered packages: `path` (normalize/join/split paths), `json` (query, inspect
+and build JSON), `semver` (version compare and ranges), `template` ({key}
+templates), `dotenv` (.env files), `url` (percent-encoding and query strings),
+`uuid` (v4 UUIDs and short ids), plus the `sample_package` test package. Install
+any of them by name, e.g. `pho add path`.
 
 The registry is an ordinary GitHub repository of JSON files (`index.json` plus
 `packages/<name>.json`), so there is no server, database or bill. `pho` tries
